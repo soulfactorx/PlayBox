@@ -1,0 +1,70 @@
+apply plugin: 'com.android.application'
+
+// 버전은 게임 폴더의 package.json 하나에서만 정한다 (예: 0.1.0 → versionCode 1000)
+def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
+def (maj, min, pat) = pkg.version.tokenize('.').collect { it.toInteger() }
+
+android {
+    namespace = "__APP_ID__"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "__APP_ID__"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode maj * 1000000 + min * 1000 + pat
+        versionName pkg.version
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // 서명: 저장소 비밀값으로 넣은 열쇠(PB_KEYSTORE…)가 있으면 그걸로, 없으면 스튜디오 공개 열쇠로.
+    // 같은 열쇠로 서명해야 폰에서 덮어쓰기 설치(업데이트)가 된다.
+    signingConfigs {
+        release {
+            def ks = System.getenv('PB_KEYSTORE')
+            storeFile ks ? file(ks) : rootProject.file('../../../tools/android/playbox-public.keystore')
+            storePassword ks ? System.getenv('PB_KEYSTORE_PASSWORD') : 'playbox'
+            keyAlias ks ? System.getenv('PB_KEY_ALIAS') : 'playbox'
+            keyPassword ks ? System.getenv('PB_KEY_PASSWORD') : 'playbox'
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

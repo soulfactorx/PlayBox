@@ -1,0 +1,14 @@
+{
+  "name": "@playbox/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PlayBox 공용 부품: 렌더러, 게임 루프, 프레임 수 표시, 터치 조작, 3인칭 카메라",
+  "exports": {
+    ".": "./src/index.ts",
+    "./style.css": "./src/style.css"
+  },
+  "peerDependencies": {
+    "three": ">=0.187.0"
+  }
+}

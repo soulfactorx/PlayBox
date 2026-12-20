@@ -1,0 +1,100 @@
+name: Release (안드로이드 APK)
+
+# main에 올릴 때마다 games/*/package.json 의 version을 본다.
+# 그 버전의 릴리스(<게임-id>-v<버전>)가 아직 없으면 APK를 만들어 GitHub Release에 붙인다.
+# → APK를 새로 받으려면 그 게임의 package.json version을 올리고 CHANGELOG.md에 섹션을 추가해 main에 올리면 된다.
+# 서명: 저장소 비밀값 ANDROID_KEYSTORE_BASE64·ANDROID_KEYSTORE_PASSWORD·ANDROID_KEY_ALIAS·ANDROID_KEY_PASSWORD가 있으면 그 열쇠로,
+#       없으면 tools/android/playbox-public.keystore(공개 열쇠)로 서명한다. 열쇠를 바꾸면 폰에서 지우고 새로 설치해야 한다.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      games: ${{ steps.plan.outputs.games }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          todo=()
+          for d in games/*/; do
+            id=$(basename "$d")
+            [ -d "$d/android" ] || continue
+            ver=$(node -p "require('./${d}package.json').version")
+            tag="${id}-v${ver}"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "$tag 이미 있음 — 건너뜀"
+            else
+              echo "$tag 만들 예정"
+              todo+=("$id")
+            fi
+          done
+          if [ ${#todo[@]} -eq 0 ]; then
+            echo 'games=[]' >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "${todo[@]}" | jq -R . | jq -cs . | sed 's/^/games=/' >> "$GITHUB_OUTPUT"
+          fi
+
+  apk:
+    needs: plan
+    if: needs.plan.outputs.games != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(needs.plan.outputs.games) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build APK
+        env:
+          GAME: ${{ matrix.game }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export PB_KEYSTORE="$RUNNER_TEMP/release.keystore" PB_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" PB_KEY_ALIAS="$KEY_ALIAS" PB_KEY_PASSWORD="$KEY_PASSWORD"
+          fi
+          npm run build:app -w "games/$GAME"
+          cd "games/$GAME/android"
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GAME: ${{ matrix.game }}
+        run: |
+          dir="games/$GAME"
+          ver=$(node -p "require('./$dir/package.json').version")
+          title=$(node -p "require('./$dir/package.json').playbox?.title || '$GAME'")
+          tag="${GAME}-v${ver}"
+          apk="playbox-${tag}.apk"
+          cp "$dir/android/app/build/outputs/apk/release/app-release.apk" "$apk"
+          awk -v v="$ver" '$0 ~ "^## \\[?"v"\\]?" {f=1; next} /^## / && f {exit} f' "$dir/CHANGELOG.md" > notes.md
+          [ -s notes.md ] || echo "$title $ver" > notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$title v$ver" --notes-file notes.md "$apk"

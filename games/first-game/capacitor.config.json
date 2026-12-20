@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.soulfactorx.playbox.firstgame",
+  "appName": "PlayBox 첫 게임",
+  "webDir": "dist-app",
+  "android": {
+    "backgroundColor": "#0d0f14"
+  }
+}

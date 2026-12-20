@@ -1,0 +1,25 @@
+{
+  "name": "playbox",
+  "private": true,
+  "type": "module",
+  "description": "PlayBox: 클라우드 Claude로 만드는 나만의 게임 스튜디오",
+  "workspaces": [
+    "packages/*",
+    "games/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w games/first-game",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "build:site": "node scripts/build-site.mjs",
+    "new-game": "node scripts/new-game.mjs",
+    "check": "npm run typecheck && npm test && npm run build:site"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.187.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

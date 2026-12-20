@@ -1,0 +1,25 @@
+{
+  "name": "@playbox-game/first-game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "playbox": {
+    "title": "PlayBox 첫 게임",
+    "appId": "io.github.soulfactorx.playbox.firstgame"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:app": "vite build --mode app && cap sync android",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@playbox/core": "*",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
+}

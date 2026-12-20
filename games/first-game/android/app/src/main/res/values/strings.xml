@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PlayBox 첫 게임</string>
+    <string name="title_activity_main">PlayBox 첫 게임</string>
+    <string name="package_name">io.github.soulfactorx.playbox.firstgame</string>
+    <string name="custom_url_scheme">io.github.soulfactorx.playbox.firstgame</string>
+</resources>
