@@ -18,7 +18,7 @@ export interface GameRenderer {
 }
 
 /** 이 브라우저에서 쓸 수 있는 3D 그래픽 기능 (문제 확인용) */
-export function graphicsSupport(): { webgpu: boolean; webgl2: boolean; webgl: boolean } {
+export async function graphicsSupport(): Promise<{ webgpu: boolean; webgl2: boolean; webgl: boolean }> {
   const test = (kind: string) => {
     try {
       return !!document.createElement('canvas').getContext(kind);
@@ -26,12 +26,19 @@ export function graphicsSupport(): { webgpu: boolean; webgl2: boolean; webgl: bo
       return false;
     }
   };
-  return { webgpu: 'gpu' in navigator, webgl2: test('webgl2'), webgl: test('webgl') };
+  let webgpu = false;
+  try {
+    const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+    webgpu = !!(gpu && (await gpu.requestAdapter()));
+  } catch {
+    webgpu = false;
+  }
+  return { webgpu, webgl2: test('webgl2'), webgl: test('webgl') };
 }
 
 /** 3D 그래픽을 켤 수 없는 기기일 때 나는 오류 */
 export class NoGraphicsError extends Error {
-  constructor(readonly support: ReturnType<typeof graphicsSupport>) {
+  constructor(readonly support: Awaited<ReturnType<typeof graphicsSupport>>) {
     super('이 브라우저에서 3D 그래픽(WebGL 2)을 켤 수 없어요.');
     this.name = 'NoGraphicsError';
   }
@@ -46,7 +53,7 @@ export async function createRenderer(container: HTMLElement, opts: RendererOptio
   const forceWebGL = params.get('gl') === 'webgl';
   const maxPR = Number(params.get('pr')) || opts.maxPixelRatio || 2;
 
-  const support = graphicsSupport();
+  const support = await graphicsSupport();
   // WebGPU도 없고 WebGL 2도 없으면 three가 알아듣기 어려운 오류를 내므로 먼저 걸러 낸다.
   if (!support.webgl2 && (forceWebGL || !support.webgpu)) throw new NoGraphicsError(support);
 
