@@ -15,6 +15,8 @@ export interface BodySpec {
   /** 가슴 (0~1) */
   bust: number;
   skin: string;
+  /** 세밀 조정 값 (sculpt.ts의 BODY_SCULPT) */
+  sculpt: Record<string, number>;
 }
 
 export interface FaceSpec {
@@ -56,9 +58,15 @@ export interface FaceSpec {
   mouthSize: number;
   /** 입 높이 (-1~1) */
   mouthHeight: number;
-  /** 코 크기 (0 없음 ~ 1.5) */
+  /** 콧날 (0 없음 ~ 1.5) */
   nose: number;
+  /** 코 그리는 방식 */
+  noseStyle: NoseStyle;
+  /** 세밀 조정 값 (sculpt.ts의 FACE_SCULPT) */
+  sculpt: Record<string, number>;
 }
+
+export type NoseStyle = 'shadow' | 'dot' | 'line' | 'none';
 
 export type EyeStyle = 'round' | 'sharp' | 'droopy' | 'cat' | 'sleepy';
 export type BrowStyle = 'soft' | 'straight' | 'angry' | 'worried' | 'thick';
@@ -125,19 +133,9 @@ export interface CustomPartSpec {
   scale: number;
 }
 
-/** 다른 곳에서 만든 .vrm을 열었을 때: 그 파일을 바탕으로 색과 소품만 바꾼다 */
-export interface BaseVrmSpec {
-  /** 폰 저장소에 보관한 원본 파일 키 (vrm:<id>) */
-  vrmId: string;
-  /** 재질 번호 → 덧입힐 색 (흰색이면 원래 색) */
-  tints: Record<string, string>;
-}
-
 export interface AvatarSpec {
   version: 1;
   name: string;
-  /** 있으면 바깥 .vrm 바탕 모드 (몸·머리·옷 설정은 쓰지 않음) */
-  base?: BaseVrmSpec;
   body: BodySpec;
   face: FaceSpec;
   hair: HairSpec;
@@ -149,7 +147,7 @@ export function defaultSpec(): AvatarSpec {
   return {
     version: 1,
     name: '나의 주인공',
-    body: { height: 1.6, heads: 7, masculine: 0, legs: 1, build: 1, bust: 0.35, skin: '#fde3d3' },
+    body: { height: 1.6, heads: 7, masculine: 0, legs: 1, build: 1, bust: 0.35, skin: '#fde3d3', sculpt: {} },
     face: {
       eyeStyle: 'round',
       eyeSize: 1,
@@ -173,6 +171,8 @@ export function defaultSpec(): AvatarSpec {
       mouthSize: 1,
       mouthHeight: 0,
       nose: 1,
+      noseStyle: 'shadow',
+      sculpt: {},
     },
     hair: {
       bangs: 'straight',
@@ -212,12 +212,11 @@ export function normalizeSpec(raw: unknown): AvatarSpec {
   return {
     version: 1,
     name: typeof r.name === 'string' && r.name.trim() ? r.name : d.name,
-    body: { ...d.body, ...(r.body ?? {}) },
-    face: { ...d.face, ...(r.face ?? {}) },
+    body: { ...d.body, ...(r.body ?? {}), sculpt: { ...(r.body?.sculpt ?? {}) } },
+    face: { ...d.face, ...(r.face ?? {}), sculpt: { ...(r.face?.sculpt ?? {}) } },
     hair: { ...d.hair, ...(r.hair ?? {}) },
     outfit: { ...d.outfit, ...(r.outfit ?? {}) },
     custom: Array.isArray(r.custom) ? r.custom : [],
-    ...(r.base && typeof r.base.vrmId === 'string' ? { base: { vrmId: r.base.vrmId, tints: { ...(r.base.tints ?? {}) } } } : {}),
   };
 }
 

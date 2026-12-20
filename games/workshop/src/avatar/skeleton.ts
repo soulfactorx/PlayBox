@@ -1,6 +1,7 @@
 // 설정(키, 등신, 체형)에서 뼈 위치와 몸 치수를 계산한다.
 // 좌표: 위 +Y, 캐릭터는 +Z를 보고, 캐릭터의 왼쪽이 +X (VRM 1.0 기준). 단위 m. 처음 자세는 T자.
 import type { BodySpec, FaceSpec } from './spec';
+import { sv } from './sculpt';
 
 export type Vec3 = [number, number, number];
 
@@ -74,6 +75,11 @@ export interface BodyDims {
   /** 얼굴 아래쪽 세로 배율 */
   lowerY: number;
   nose: number;
+  /** 얼굴 세밀 조정 값 */
+  fs: Record<string, number>;
+  /** 손 크기·발 크기 배율 */
+  hand: number;
+  foot: number;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -84,57 +90,63 @@ export function buildSkeleton(body: BodySpec, face?: Partial<FaceSpec>): Skeleto
   const N = clamp(body.heads, 2.5, 8.5);
   const m = clamp(body.masculine, 0, 1);
   const slim = clamp((N - 2.5) / 5.5, 0, 1);
-  const headH = H / N;
+  const bs = body.sculpt;
+  const b = (k: string) => sv(bs, k);
+  const headH = (H / N) * (1 + 0.12 * b('headSize'));
   const chinY = H - headH;
   const B = chinY; // 턱 아래 몸 길이
   const ws = (B / 1.371) * (1 + 0.3 * (1 - slim)) * clamp(body.build, 0.7, 1.4);
   const wsH = B / 1.371; // 길이용 배율
 
   // 머리: 애니풍은 가로가 넓고, 꼬마일수록 더 동그랗다.
-  const headR: Vec3 = [headH * lerp(0.47, 0.41, slim) * (1 + 0.04 * m), headH * 0.5, headH * lerp(0.47, 0.44, slim)];
+  const headR: Vec3 = [headH * lerp(0.47, 0.41, slim) * (1 + 0.04 * m) * (1 + 0.08 * sv(face?.sculpt, 'headWidth')), headH * 0.5, headH * lerp(0.47, 0.44, slim)];
   const headC: Vec3 = [0, chinY + headH * 0.5, -headH * 0.02];
 
-  const neckLen = B * lerp(0.03, 0.058, slim) * (1 + 0.1 * m);
+  const neckLen = B * lerp(0.03, 0.058, slim) * (1 + 0.1 * m) * (1 + 0.45 * b('neckLength'));
   const neckY = chinY - neckLen;
-  const neckR = ws * lerp(0.03, 0.04, m) * lerp(1.15, 1, slim);
+  const neckR = ws * lerp(0.03, 0.04, m) * lerp(1.15, 1, slim) * (1 + 0.22 * b('neckThick'));
 
   const legScale = clamp(body.legs, 0.8, 1.2);
-  const legLen = B * lerp(0.4, 0.555, slim) * legScale;
+  const legLen = B * lerp(0.4, 0.555, slim) * legScale * (1 - 0.08 * b('torsoLength'));
   const hipJointY = legLen;
   const hipY = hipJointY + B * 0.035;
   const ankleY = 0.07 * wsH;
   const kneeY = ankleY + (hipJointY - ankleY) * 0.49;
 
-  const shoulderHalf = ws * lerp(0.16, 0.205, m);
-  const chestHalf = ws * lerp(0.13, 0.158, m);
-  const waistHalf = ws * lerp(0.108, 0.135, m);
-  const hipHalf = ws * lerp(0.162, 0.14, m);
+  const shoulderHalf = ws * lerp(0.16, 0.205, m) * (1 + 0.12 * b('shoulderWidth'));
+  const chestHalf = ws * lerp(0.13, 0.158, m) * (1 + 0.1 * b('chestWidth'));
+  const waistHalf = ws * lerp(0.108, 0.135, m) * (1 + 0.15 * b('waist'));
+  const hipHalf = ws * lerp(0.162, 0.14, m) * (1 + 0.12 * b('hips'));
   const legX = hipHalf * 0.54;
 
+  const ua = 1 + 0.22 * b('upperArm');
+  const fa = 1 + 0.22 * b('forearm');
   const armR: [number, number, number, number] = [
-    ws * lerp(0.033, 0.043, m),
-    ws * lerp(0.025, 0.032, m),
-    ws * lerp(0.029, 0.036, m),
-    ws * lerp(0.02, 0.025, m),
+    ws * lerp(0.033, 0.043, m) * ua,
+    ws * lerp(0.025, 0.032, m) * (ua + fa) / 2,
+    ws * lerp(0.029, 0.036, m) * fa,
+    ws * lerp(0.02, 0.025, m) * fa,
   ];
   const legR: [number, number, number, number] = [
-    ws * lerp(0.074, 0.07, m),
-    ws * lerp(0.043, 0.046, m),
-    ws * lerp(0.05, 0.052, m),
-    ws * lerp(0.027, 0.03, m),
+    ws * lerp(0.074, 0.07, m) * (1 + 0.2 * b('thigh')),
+    ws * lerp(0.043, 0.046, m) * (1 + 0.2 * b('knee')),
+    ws * lerp(0.05, 0.052, m) * (1 + 0.2 * b('calf')),
+    ws * lerp(0.027, 0.03, m) * (1 + 0.2 * b('ankle')),
   ];
 
-  const shoulderY = neckY - armR[0] * 1.15 - 0.006;
+  const shoulderY = neckY - armR[0] * 1.15 - 0.006 - 0.018 * b('shoulderSlope') * ws;
   const torsoLen = neckY - hipY;
   const chestY = hipY + torsoLen * 0.62;
   const waistY = hipY + torsoLen * 0.3;
   const crotchY = hipJointY - legR[0] * 0.7;
 
-  const armTotal = lerp(B * 0.37, H / 2 - shoulderHalf, slim);
+  const armTotal = lerp(B * 0.37, H / 2 - shoulderHalf, slim) * (1 + 0.12 * b('armLength'));
+  const hand = 1 + 0.2 * b('handSize');
+  const foot = 1 + 0.15 * b('footSize');
   const upperLen = armTotal * 0.42;
   const lowerLen = armTotal * 0.37;
-  const handLen = armTotal * 0.21;
-  const footLen = 0.22 * ws * lerp(1.05, 1, slim);
+  const handLen = armTotal * 0.21 * hand;
+  const footLen = 0.22 * ws * lerp(1.05, 1, slim) * foot;
 
   const ax = (side: number, x: number): number => side * x;
   const pos = {} as Record<BoneName, Vec3>;
@@ -168,6 +180,9 @@ export function buildSkeleton(body: BodySpec, face?: Partial<FaceSpec>): Skeleto
       cheek: clamp(face?.cheek ?? 0.35, 0, 1),
       lowerY: lerp(0.9, 1.1, clamp(face?.faceLength ?? 0.45, 0, 1)),
       nose: clamp(face?.nose ?? 1, 0, 1.6),
+      fs: face?.sculpt ?? {},
+      hand,
+      foot,
     },
   };
 }

@@ -4,6 +4,7 @@ import { buildAvatar } from './model';
 import { writeVrm } from './vrm-writer';
 import { BONE_NAMES } from './skeleton';
 import * as O from '../options';
+import { BODY_SCULPT, FACE_SCULPT } from './sculpt';
 
 function readJson(buf: ArrayBuffer): any {
   const dv = new DataView(buf);
@@ -53,6 +54,11 @@ describe('캐릭터 공방', () => {
     cases.push((s) => Object.assign(s.body, { heads: 2.5, height: 1.0, masculine: 1, legs: 0.85, build: 1.25 }));
     cases.push((s) => Object.assign(s.body, { heads: 8, height: 1.95, masculine: 0, legs: 1.15, build: 0.8, bust: 1 }));
     cases.push((s) => Object.assign(s.hair, { length: 1, tailLength: 1, volume: 1, bangsLength: 1 }));
+    for (const [v] of O.NOSES) cases.push((s) => (s.face.noseStyle = v));
+    for (const end of ['min', 'max'] as const) {
+      cases.push((s) => FACE_SCULPT.forEach((d) => (s.face.sculpt[d.key] = d[end])));
+      cases.push((s) => BODY_SCULPT.forEach((d) => (s.body.sculpt[d.key] = d[end])));
+    }
     for (const c of cases) {
       const s = normalizeSpec(JSON.parse(JSON.stringify(base)));
       c(s);

@@ -38,6 +38,19 @@ export const VARIANTS: Record<string, () => AvatarSpec> = {
     s.hair = { ...s.hair, bangs: 'spiky', back: 'spiky', tail: 'none', side: 'none', ahoge: 'none', color: '#2a2f45', length: 0.3 };
     s.outfit = { ...s.outfit, top: 'long', topColor: '#30364a', accentColor: '#c9a24a', bottom: 'pants', bottomColor: '#22242c', legwear: 'none', shoes: 'boots', shoesColor: '#3b2a22', head: 'glasses', headColor: '#333333' };
   }),
+  sculptA: v((s) => {
+    s.hair = { ...s.hair, bangs: 'side', back: 'short', tail: 'none', side: 'short', bangsLength: 0.2 };
+    s.face.sculpt = { jawAngle: 1, chinWidth: 0.8, cheekboneWidth: 1, foreheadHeight: 1, eyeWidth: 1, upperArch: -1, innerCorner: -0.6, outerCorner: 0.8, irisY: 0.5, browAngle: -1, browArch: 1, noseTip: 1, mouthCorner: 1, mouthThick: 1, earPointy: 1, earSize: 0.6 };
+    s.face.noseStyle = 'line';
+    s.face.chin = 0.2;
+  }),
+  sculptB: v((s) => {
+    s.hair = { ...s.hair, bangs: 'none', back: 'bob', tail: 'none', side: 'none' };
+    s.face.sculpt = { headWidth: -1, templeWidth: -1, jawHeight: 1, chinForward: 1, eyeWidth: -1, upperArch: 1, lowerArch: 1, pupilSize: 1, highlight: 1, lashFlick: 1, lowerLash: 1, browLength: -1, browGap: 1, mouthCorner: -1, mouthX: 0.6, earAngle: 1 };
+    s.face.noseStyle = 'dot';
+    s.face.mouth = 'open';
+    s.body.sculpt = { shoulderWidth: 1, waist: -1, hips: 1, neckLength: 1, thigh: 1, calf: -1, armLength: 1, handSize: 1, footSize: -1 };
+  }),
   hime: v((s) => {
     s.hair = { ...s.hair, bangs: 'straight', back: 'hime', tail: 'none', side: 'none', color: '#15121c', length: 1 };
     s.face.eyeStyle = 'droopy';

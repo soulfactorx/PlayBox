@@ -2,6 +2,7 @@
 // 옷도 같은 고리(Ring)를 조금 부풀려 만들기 때문에, 고리를 만드는 함수와 메시를 만드는 함수를 나눠 둔다.
 import { boneIndex as bi, type BoneName, type Skeleton, type Vec3 } from './skeleton';
 import { blend, clamp, frames, latLong, lerp, MeshData, smooth, sweep, type Ring, type Weights } from './geom';
+import { sv } from './sculpt';
 
 const Y: Vec3 = [0, 1, 0];
 const Z: Vec3 = [0, 0, 1];
@@ -169,12 +170,12 @@ export function footRings(sk: Skeleton, side: 1 | -1, n = 10): Ring[] {
   const toes = sk.pos[`${s}Toes`];
   const L = d.footLen;
   const pts: { z: number; w: number; h: number }[] = [
-    { z: -0.05 * d.ws, w: 0.026 * d.ws, h: 0.034 * d.ws },
-    { z: -0.02 * d.ws, w: 0.03 * d.ws, h: 0.038 * d.ws },
-    { z: L * 0.25, w: 0.034 * d.ws, h: 0.03 * d.ws },
-    { z: L * 0.55, w: 0.037 * d.ws, h: 0.022 * d.ws },
-    { z: L * 0.72, w: 0.033 * d.ws, h: 0.017 * d.ws },
-    { z: L * 0.8, w: 0.024 * d.ws, h: 0.012 * d.ws },
+    { z: -0.05 * d.ws, w: 0.026 * d.ws * d.foot, h: 0.034 * d.ws },
+    { z: -0.02 * d.ws, w: 0.03 * d.ws * d.foot, h: 0.038 * d.ws },
+    { z: L * 0.25, w: 0.034 * d.ws * d.foot, h: 0.03 * d.ws },
+    { z: L * 0.55, w: 0.037 * d.ws * d.foot, h: 0.022 * d.ws },
+    { z: L * 0.72, w: 0.033 * d.ws * d.foot, h: 0.017 * d.ws },
+    { z: L * 0.8, w: 0.024 * d.ws * d.foot, h: 0.012 * d.ws },
   ];
   const rings: Ring[] = [];
   for (let i = 0; i <= n; i++) {
@@ -233,7 +234,7 @@ function handMesh(m: MeshData, sk: Skeleton, side: 1 | -1): void {
   const hd = sk.pos[`${s}Hand`];
   const w: Weights = [[bi(`${s}Hand`), 1]];
   const L = d.fingerX - Math.abs(hd[0]);
-  const r = d.armR[3];
+  const r = d.armR[3] * d.hand;
   // 손바닥: 손목에서 손가락 뿌리까지 (손등 위, 손바닥 아래, 너비는 앞뒤 Z)
   const palmLen = L * 0.5;
   const path: Vec3[] = [];
@@ -271,38 +272,61 @@ function handMesh(m: MeshData, sk: Skeleton, side: 1 | -1): void {
 /** 머리 표면의 한 점 (u: 경도 0..1, 0이 정면 / v: 0 아래 → 1 위) */
 export function headPoint(sk: Skeleton, u: number, v: number): Vec3 {
   const d = sk.d;
+  const g = (k: string) => sv(d.fs, k);
   const [rx, ry, rz] = d.headR;
   const ph = u * Math.PI * 2;
   const th = -Math.PI / 2 + Math.PI * v;
-  let x = rx * Math.cos(th) * Math.sin(ph);
-  let y = ry * Math.sin(th);
-  let z = rz * Math.cos(th) * Math.cos(ph);
+  const sp = Math.sin(ph);
   const cf = Math.cos(ph);
   const front = Math.max(0, cf);
-  if (y < 0) {
-    const s = -Math.sin(th);
-    // 아래로 갈수록 좁아져 턱이 된다. 턱 너비·턱 끝 모양·볼살을 반영
-    const taper = lerp(0.62, 0.36, d.jaw) - 0.08 * d.masc;
-    const ex = lerp(2.1, 1.05, d.chin);
-    x *= 1 - taper * Math.pow(s, ex);
-    x *= 1 + d.cheek * 0.1 * Math.exp(-(((s - 0.38) / 0.22) ** 2)) * (0.3 + 0.7 * front);
+  const h = Math.sin(th);
+  const bump = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
+  let x: number, y: number, z: number;
+  if (h >= 0) {
+    // 머리 윗부분: 둥근 두개골. 이마 너비·관자놀이·이마 높이·이마 볼록
+    const wm = 1 + g('foreheadWidth') * 0.09 * bump(h, 0.55, 0.25) + g('templeWidth') * 0.08 * bump(h, 0.12, 0.14);
+    x = rx * Math.cos(th) * sp * wm;
+    y = ry * h * (1 + g('foreheadHeight') * 0.1);
+    z = rz * Math.cos(th) * cf;
+    if (cf < 0) z *= 1.04;
+    z *= 1 + 0.03 * front * h + g('foreheadRound') * 0.06 * front * front * bump(h, 0.45, 0.25);
+  } else {
+    // 얼굴 아랫부분: 높이마다 너비를 정한 선(광대 → 턱선 → 턱 끝)을 따라 좁아진다
+    const s = -h;
+    const wTop = Math.sqrt(Math.max(0, 1 - 0)) * (1 + g('templeWidth') * 0.08 * bump(0, 0.12, 0.14));
+    const cbS = 0.24 - 0.12 * g('cheekboneHeight');
+    const wCb = 0.985 * (1 + g('cheekboneWidth') * 0.08) + d.cheek * 0.04;
+    const jawS = clamp(0.62 - 0.1 * g('jawHeight'), 0.4, 0.78);
+    const wJaw = lerp(0.56, 0.84, d.jaw) * (1 + g('jawAngle') * 0.07) + 0.04 * d.masc;
+    const pointy = d.chin;
+    const wCs = wJaw * lerp(0.82, 0.5, pointy) * (1 + g('jawAngle') * 0.08) * (1 + g('chinWidth') * 0.22);
+    const wTip = 0.03 + (1 - pointy) * 0.14 + g('chinWidth') * 0.05;
+    const prof: [number, number][] = [
+      [0, wTop],
+      [cbS, wCb],
+      [jawS, wJaw],
+      [lerp(jawS, 1, 0.62), wCs],
+      [1, Math.max(0.01, wTip)],
+    ];
+    const W = profile(prof, s);
+    // 볼살: 광대 아래 볼록
+    const ch = 1 + d.cheek * 0.08 * bump(s, (cbS + jawS) / 2, 0.18) * (0.3 + 0.7 * front);
+    x = rx * W * ch * sp;
+    y = -ry * s * d.lowerY;
+    // 둥근 턱은 끝을 평평하게
+    if (pointy < 0.5) y = Math.max(y, -ry * d.lowerY * lerp(0.94, 1, pointy * 2));
+    z = rz * Math.cos(th) * cf;
     if (cf > 0) z *= 1 - 0.18 * s * s;
     else z *= 1 - 0.6 * Math.pow(s, 0.9);
     z += rz * 0.42 * s * s * Math.max(0, 0.4 + 0.6 * cf);
-    y *= d.lowerY;
-    // 둥근 턱은 끝을 조금 평평하게
-    if (d.chin < 0.5) y = Math.max(y, -ry * d.lowerY * lerp(0.94, 1, d.chin * 2));
-  } else {
-    if (cf < 0) z *= 1.04; // 뒤통수는 조금 더 둥글게
-    // 이마는 둥글게 앞으로
-    z *= 1 + 0.03 * front * Math.sin(th);
+    z += rz * 0.1 * g('chinForward') * Math.pow(s, 3) * front;
   }
-  if (cf > 0) z *= 1 - 0.08 * Math.pow(cf, 4); // 얼굴 앞은 조금 평평하게
-  // 작은 콧날
+  if (cf > 0) z *= 1 - (0.08 - g('faceDepth') * 0.05) * Math.pow(cf, 4) + g('faceDepth') * 0.03 * front * front;
+  // 콧날
   if (cf > 0.5 && d.nose > 0) {
-    const ny = -ry * 0.42;
-    const b = Math.exp(-((x / (rx * 0.07)) ** 2) - ((y - ny) / (ry * 0.16)) ** 2);
-    z += rz * 0.045 * d.nose * b * front;
+    const ny = -ry * (0.42 - 0.08 * g('noseY'));
+    const bb = Math.exp(-((x / (rx * 0.07 * (1 + 0.4 * g('noseWidth')))) ** 2) - ((y - ny) / (ry * 0.16 * (1 + 0.4 * g('noseLength')))) ** 2);
+    z += rz * 0.045 * d.nose * bb * front;
   }
   return [d.headC[0] + x, d.headC[1] + y, d.headC[2] + z];
 }
@@ -390,16 +414,26 @@ export function buildBody(sk: Skeleton): MeshData {
   // 머리
   latLong(m, (u, v) => headPoint(sk, u, v), 44, 30, () => [[bi('head'), 1]]);
   // 귀
+  const eg = (k: string) => sv(d.fs, k);
   for (const side of [1, -1]) {
-    const c: Vec3 = [side * d.headR[0] * 0.93, d.headC[1] - d.headR[1] * 0.12, d.headC[2] - d.headR[2] * 0.05];
-    const er = d.headR[1] * 0.16;
+    const c: Vec3 = [side * d.headR[0] * 0.93, d.headC[1] - d.headR[1] * (0.12 - 0.1 * eg('earHeight')), d.headC[2] - d.headR[2] * 0.05];
+    const er = d.headR[1] * 0.16 * (1 + 0.3 * eg('earSize'));
+    const pointy = eg('earPointy');
+    const out = 0.15 + 0.25 * eg('earAngle');
     latLong(
       m,
       (u, v) => {
         const ph = u * Math.PI * 2, th = -Math.PI / 2 + Math.PI * v;
-        return [c[0] + side * er * 0.3 * Math.cos(th) * Math.sin(ph) + side * er * 0.15, c[1] + er * Math.sin(th), c[2] + er * 0.55 * Math.cos(th) * Math.cos(ph)];
+        const up = Math.max(0, Math.sin(th));
+        // 뾰족 귀: 위쪽을 뒤·위로 길게
+        const stretch = 1 + pointy * 2.2 * up * up;
+        return [
+          c[0] + side * er * 0.3 * Math.cos(th) * Math.sin(ph) + side * er * out + side * er * pointy * 0.8 * up * up,
+          c[1] + er * Math.sin(th) * (Math.sin(th) > 0 ? stretch * 0.75 + 0.25 : 1),
+          c[2] + er * 0.55 * Math.cos(th) * Math.cos(ph) - er * pointy * 0.9 * up * up,
+        ];
       },
-      10, 8, () => [[bi('head'), 1]],
+      12, 10, () => [[bi('head'), 1]],
     );
   }
   return m;

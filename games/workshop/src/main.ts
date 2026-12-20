@@ -7,7 +7,8 @@ import { buildAvatar } from './avatar/model';
 import { writeVrm } from './avatar/vrm-writer';
 import { Preview, type Framing, type Pose } from './preview';
 import { customExtras, importPart, removePart } from './custom';
-import { buildExternal, openVrmFile, type VrmInfo } from './external';
+import { CHAR_EXT, makeCharFile, readCharFile } from './charfile';
+import { BODY_SCULPT, FACE_SCULPT, sv, type SculptDef, type SculptGroup } from './avatar/sculpt';
 import { randomize } from './random';
 import * as O from './options';
 import { buttons, chips, el, section, slider, swatches, toggle } from './ui/kit';
@@ -22,12 +23,9 @@ interface Slot {
 
 const SLOTS_KEY = 'workshop:chars';
 const CURRENT_KEY = 'workshop:current';
-type Tab = 'hair' | 'face' | 'body' | 'outfit' | 'acc' | 'save' | 'color';
+type Tab = 'hair' | 'face' | 'body' | 'outfit' | 'acc' | 'save';
 const TABS: [Tab, string][] = [['hair', '머리'], ['face', '얼굴'], ['body', '몸'], ['outfit', '옷'], ['acc', '소품'], ['save', '저장']];
-/** 바깥 .vrm 바탕일 때 */
-const BASE_TABS: [Tab, string][] = [['color', '색'], ['acc', '소품'], ['save', '저장']];
-const TAB_FRAMING: Record<Tab, Framing> = { hair: 'upper', face: 'face', body: 'full', outfit: 'full', acc: 'upper', save: 'full', color: 'full' };
-let baseInfo: VrmInfo | null = null;
+const TAB_FRAMING: Record<Tab, Framing> = { hair: 'upper', face: 'face', body: 'full', outfit: 'full', acc: 'upper', save: 'full' };
 let tabsEl: HTMLDivElement;
 
 let spec: AvatarSpec = defaultSpec();
@@ -57,31 +55,11 @@ async function rebuild(): Promise<void> {
     do {
       pending = false;
       const s = cloneSpec(spec);
-      let failed: string[];
-      if (s.base) {
-        const r = await buildExternal(s);
-        failed = r.failed;
-        const modeChanged = !baseInfo;
-        baseInfo = r.info;
-        if (modeChanged) {
-          renderTabs();
-          renderPanel();
-        }
-        lastVrm = r.bytes;
-        await preview.show(lastVrm, 0);
-      } else {
-        const modeChanged = !!baseInfo;
-        baseInfo = null;
-        if (modeChanged) {
-          renderTabs();
-          renderPanel();
-        }
-        const model = buildAvatar(s);
-        const r = await customExtras(s.custom, model.skeleton);
-        failed = r.failed;
-        lastVrm = writeVrm(model, { extras: r.extras });
-        await preview.show(lastVrm, s.body.height);
-      }
+      const model = buildAvatar(s);
+      const r = await customExtras(s.custom, model.skeleton);
+      const failed = r.failed;
+      lastVrm = writeVrm(model, { extras: r.extras });
+      await preview.show(lastVrm, s.body.height);
       if (failed.length && failed.join() !== warnedFailed) {
         warnedFailed = failed.join();
         toast(`소품을 불러오지 못했어요: ${failed.join(', ')}`);
@@ -234,7 +212,7 @@ function buildLayout(app: HTMLElement): void {
 }
 
 function renderTabs(): void {
-  const list = spec.base ? BASE_TABS : TABS;
+  const list = TABS;
   if (!list.some(([t]) => t === tab)) {
     tab = list[0][0];
     setFraming(TAB_FRAMING[tab]);
@@ -268,6 +246,72 @@ function sl(parent: HTMLElement, label: string, min: number, max: number, get: (
   });
 }
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const fmtNum = (v: number) => (v > 0 ? '+' : '') + v.toFixed(2);
+
+type FaceRegion = Exclude<SculptGroup, 'head' | 'torso' | 'arms' | 'legs'>;
+const FACE_REGIONS: [FaceRegion, string][] = [['shape', '얼굴형'], ['eyes', '눈'], ['brows', '눈썹'], ['nose', '코'], ['mouth', '입·볼'], ['ears', '귀']];
+const BODY_REGIONS: [SculptGroup, string][] = [['head', '머리·목'], ['torso', '몸통'], ['arms', '팔·손'], ['legs', '다리·발']];
+let faceRegion: FaceRegion = 'shape';
+let bodyRegion: SculptGroup = 'torso';
+
+type NumKey = { [K in keyof AvatarSpec['face']]: AvatarSpec['face'][K] extends number ? K : never }[keyof AvatarSpec['face']];
+interface Named {
+  key: NumKey;
+  label: string;
+  min: number;
+  max: number;
+  ends?: [string, string];
+  fmt?: (v: number) => string;
+}
+/** 부위마다 따로 이름이 있는 얼굴 값 (예전부터 있던 것) */
+const FACE_NAMED: Partial<Record<FaceRegion, Named[]>> = {
+  shape: [
+    { key: 'jaw', label: '턱 너비', min: 0, max: 1, ends: ['갸름하게', '넓게'], fmt: pct },
+    { key: 'chin', label: '턱 끝 모양', min: 0, max: 1, ends: ['둥글게', '뾰족하게'], fmt: pct },
+    { key: 'cheek', label: '볼살', min: 0, max: 1, fmt: pct },
+    { key: 'faceLength', label: '얼굴 길이', min: 0, max: 1, ends: ['짧게', '길게'], fmt: pct },
+  ],
+  eyes: [
+    { key: 'eyeSize', label: '눈 크기', min: 0.7, max: 1.4, fmt: pct },
+    { key: 'eyeRound', label: '눈 세로', min: 0, max: 1, ends: ['가늘게', '동그랗게'], fmt: pct },
+    { key: 'eyeTilt', label: '눈꼬리 기울기', min: -1, max: 1, ends: ['처지게', '올라가게'] },
+    { key: 'eyeGap', label: '눈 사이', min: 0.85, max: 1.15, ends: ['가깝게', '멀게'], fmt: pct },
+    { key: 'eyeHeight', label: '눈 높이', min: -1, max: 1, ends: ['아래', '위'] },
+    { key: 'irisSize', label: '눈동자 크기', min: 0.8, max: 1.25, fmt: pct },
+    { key: 'lashes', label: '속눈썹', min: 0.5, max: 1.6, ends: ['연하게', '진하게'], fmt: pct },
+  ],
+  brows: [
+    { key: 'browHeight', label: '눈썹 높이', min: -1, max: 1, ends: ['아래', '위'] },
+    { key: 'browThick', label: '눈썹 두께', min: 0.6, max: 1.8, fmt: pct },
+  ],
+  nose: [{ key: 'nose', label: '콧날', min: 0, max: 1.5, ends: ['없음', '또렷하게'], fmt: pct }],
+  mouth: [
+    { key: 'mouthSize', label: '입 크기', min: 0.6, max: 1.5, fmt: pct },
+    { key: 'mouthHeight', label: '입 높이', min: -1, max: 1, ends: ['아래', '위'] },
+  ],
+};
+
+/** 세밀 조정 슬라이더 하나 */
+function sculptSlider(parent: HTMLElement, d: SculptDef, where: 'face' | 'body'): void {
+  const get = () => sv(where === 'face' ? spec.face.sculpt : spec.body.sculpt, d.key);
+  sl(parent, d.label, d.min, d.max, get, (x, v) => ((where === 'face' ? x.face.sculpt : x.body.sculpt)[d.key] = v), {
+    ends: d.ends,
+    format: d.show === 'pct' ? pct : fmtNum,
+    step: (d.max - d.min) / 100,
+  });
+}
+
+function resetFaceRegion(r: FaceRegion): void {
+  const d = defaultSpec().face;
+  commit((x) => {
+    for (const n of FACE_NAMED[r] ?? []) (x.face[n.key] as number) = d[n.key] as number;
+    for (const q of FACE_SCULPT.filter((q) => q.group === r)) delete x.face.sculpt[q.key];
+    if (r === 'eyes') x.face.eyeStyle = d.eyeStyle;
+    if (r === 'brows') x.face.brow = d.brow;
+    if (r === 'nose') x.face.noseStyle = d.noseStyle;
+    if (r === 'mouth') x.face.mouth = d.mouth;
+  }, true);
+}
 
 function renderPanel(): void {
   panel.replaceChildren();
@@ -300,37 +344,40 @@ function renderPanel(): void {
       break;
     }
     case 'face': {
-      let s = section(P, '얼굴형');
-      sl(s, '턱 너비', 0, 1, () => f.jaw, (x, v) => (x.face.jaw = v), { ends: ['갸름하게', '넓게'], format: pct });
-      sl(s, '턱 끝', 0, 1, () => f.chin, (x, v) => (x.face.chin = v), { ends: ['둥글게', '뾰족하게'], format: pct });
-      sl(s, '볼살', 0, 1, () => f.cheek, (x, v) => (x.face.cheek = v), { format: pct });
-      sl(s, '얼굴 길이', 0, 1, () => f.faceLength, (x, v) => (x.face.faceLength = v), { ends: ['짧게', '길게'], format: pct });
-      s = section(P, '눈 모양');
-      chips(s, O.EYES, f.eyeStyle, (v) => commit((x) => (x.face.eyeStyle = v)));
-      sl(s, '눈 크기', 0.7, 1.4, () => f.eyeSize, (x, v) => (x.face.eyeSize = v), { format: pct });
-      sl(s, '눈 세로', 0, 1, () => f.eyeRound, (x, v) => (x.face.eyeRound = v), { ends: ['가늘게', '동그랗게'], format: pct });
-      sl(s, '눈꼬리', -1, 1, () => f.eyeTilt, (x, v) => (x.face.eyeTilt = v), { ends: ['처지게', '올라가게'], format: (v) => v.toFixed(1) });
-      sl(s, '눈동자 크기', 0.8, 1.25, () => f.irisSize, (x, v) => (x.face.irisSize = v), { format: pct });
-      sl(s, '속눈썹', 0.5, 1.6, () => f.lashes, (x, v) => (x.face.lashes = v), { ends: ['연하게', '진하게'], format: pct });
-      sl(s, '눈 사이', 0.85, 1.15, () => f.eyeGap, (x, v) => (x.face.eyeGap = v), { ends: ['가깝게', '멀게'], format: pct });
-      sl(s, '눈 높이', -1, 1, () => f.eyeHeight, (x, v) => (x.face.eyeHeight = v), { ends: ['아래', '위'], format: (v) => v.toFixed(1) });
-      s = section(P, '눈동자 색');
-      swatches(s, O.EYE_COLORS, f.iris, (c) => commit((x) => (x.face.iris = c)));
-      toggle(s, '양쪽 다른 색(오드아이)', !!f.iris2, (on) => commit((x) => (x.face.iris2 = on ? O.EYE_COLORS[(O.EYE_COLORS.indexOf(x.face.iris) + 3) % O.EYE_COLORS.length] : ''), true));
-      if (f.iris2) swatches(s, O.EYE_COLORS, f.iris2, (c) => commit((x) => (x.face.iris2 = c)), '오른쪽 눈');
-      s = section(P, '눈썹');
-      chips(s, O.BROWS, f.brow, (v) => commit((x) => (x.face.brow = v)));
-      sl(s, '눈썹 높이', -1, 1, () => f.browHeight, (x, v) => (x.face.browHeight = v), { ends: ['아래', '위'], format: (v) => v.toFixed(1) });
-      sl(s, '눈썹 두께', 0.6, 1.8, () => f.browThick, (x, v) => (x.face.browThick = v), { format: pct });
-      s = section(P, '코와 입');
-      sl(s, '코', 0, 1.5, () => f.nose, (x, v) => (x.face.nose = v), { ends: ['없음', '또렷하게'], format: pct });
-      chips(s, O.MOUTHS, f.mouth, (v) => commit((x) => (x.face.mouth = v)));
-      sl(s, '입 크기', 0.6, 1.5, () => f.mouthSize, (x, v) => (x.face.mouthSize = v), { format: pct });
-      sl(s, '입 높이', -1, 1, () => f.mouthHeight, (x, v) => (x.face.mouthHeight = v), { ends: ['아래', '위'], format: (v) => v.toFixed(1) });
-      s = section(P, '표정 미리보기', '게임에서도 쓸 수 있게 파일에 들어가요');
-      chips(s, [['none', '기본'], ['happy', '웃음'], ['angry', '화남'], ['sad', '슬픔'], ['surprised', '놀람']] as [string, string][], preview.expression, (v) => preview.setExpression(v));
-      s = section(P, '볼');
-      toggle(s, '볼 홍조', f.blush, (on) => commit((x) => (x.face.blush = on)));
+      const s0 = section(P, '고칠 부위', '고른 부위의 조정만 보여요');
+      chips(s0, FACE_REGIONS, faceRegion, (v) => {
+        faceRegion = v;
+        renderPanel();
+      });
+      const label = FACE_REGIONS.find(([k]) => k === faceRegion)?.[1] ?? '';
+      const s = section(P, label);
+      const named = FACE_NAMED[faceRegion] ?? [];
+      switch (faceRegion) {
+        case 'eyes':
+          chips(s, O.EYES, f.eyeStyle, (v) => commit((x) => (x.face.eyeStyle = v)));
+          break;
+        case 'brows':
+          chips(s, O.BROWS, f.brow, (v) => commit((x) => (x.face.brow = v)));
+          break;
+        case 'nose':
+          chips(s, O.NOSES, f.noseStyle, (v) => commit((x) => (x.face.noseStyle = v)));
+          break;
+        case 'mouth':
+          chips(s, O.MOUTHS, f.mouth, (v) => commit((x) => (x.face.mouth = v)));
+          break;
+      }
+      for (const n of named) sl(s, n.label, n.min, n.max, () => f[n.key] as number, (x, v) => ((x.face[n.key] as number) = v), { ends: n.ends, format: n.fmt ?? fmtNum });
+      for (const d of FACE_SCULPT.filter((x) => x.group === faceRegion)) sculptSlider(s, d, 'face');
+      if (faceRegion === 'eyes') {
+        const c = section(P, '눈동자 색');
+        swatches(c, O.EYE_COLORS, f.iris, (col) => commit((x) => (x.face.iris = col)));
+        toggle(c, '양쪽 다른 색(오드아이)', !!f.iris2, (on) => commit((x) => (x.face.iris2 = on ? O.EYE_COLORS[(O.EYE_COLORS.indexOf(x.face.iris) + 3) % O.EYE_COLORS.length] : ''), true));
+        if (f.iris2) swatches(c, O.EYE_COLORS, f.iris2, (col) => commit((x) => (x.face.iris2 = col)), '오른쪽 눈');
+      }
+      if (faceRegion === 'mouth') toggle(s, '볼 홍조', f.blush, (on) => commit((x) => (x.face.blush = on)));
+      buttons(s, [{ label: `${label} 처음으로`, onClick: () => resetFaceRegion(faceRegion) }]);
+      const e = section(P, '표정 미리보기', '게임에서도 쓸 수 있게 파일에 들어가요');
+      chips(e, [['none', '기본'], ['happy', '웃음'], ['angry', '화남'], ['sad', '슬픔'], ['surprised', '놀람']] as [string, string][], preview.expression, (v) => preview.setExpression(v));
       break;
     }
     case 'body': {
@@ -343,6 +390,20 @@ function renderPanel(): void {
       if (b.masculine < 0.7) sl(s, '가슴', 0, 1, () => b.bust, (x, v) => (x.body.bust = v), { format: pct });
       s = section(P, '피부색');
       swatches(s, O.SKIN_COLORS, b.skin, (c) => commit((x) => (x.body.skin = c)));
+      s = section(P, '자세히 고치기', '부위를 고르면 그 부위 조정만 보여요');
+      chips(s, BODY_REGIONS, bodyRegion, (v) => {
+        bodyRegion = v;
+        renderPanel();
+      });
+      for (const d of BODY_SCULPT.filter((x) => x.group === bodyRegion)) sculptSlider(s, d, 'body');
+      buttons(s, [
+        {
+          label: `${BODY_REGIONS.find(([k]) => k === bodyRegion)?.[1]} 처음으로`,
+          onClick: () => commit((x) => {
+            for (const d of BODY_SCULPT.filter((q) => q.group === bodyRegion)) delete x.body.sculpt[d.key];
+          }, true),
+        },
+      ]);
       break;
     }
     case 'outfit': {
@@ -361,19 +422,7 @@ function renderPanel(): void {
       swatches(s, ['#4a2f25', '#22232a', '#f4f5f8', '#7a2338', '#c98a4a', '#e04848', '#3a5fa0'], o.shoesColor, (c) => commit((x) => (x.outfit.shoesColor = c)), '색');
       break;
     }
-    case 'color': {
-      renderColors(P);
-      break;
-    }
     case 'acc': {
-      if (spec.base) {
-        if (baseInfo && !baseInfo.canModify) {
-          P.append(el('p', 'ws-note', '이 캐릭터는 만든 사람이 수정을 막아 두어서 소품을 붙일 수 없어요. 보기와 게임에서 쓰기만 돼요.'));
-          break;
-        }
-        renderCustomParts(section(P, '내 소품 넣기', '.glb 파일'));
-        break;
-      }
       let s = section(P, '머리 장식');
       chips(s, O.HEAD_ACC, o.head, (v) => commit((x) => (x.outfit.head = v)));
       swatches(s, O.CLOTH_COLORS, o.headColor, (c) => commit((x) => (x.outfit.headColor = c)), '색');
@@ -442,40 +491,6 @@ function renderCustomParts(s: HTMLElement): void {
   });
 }
 
-function renderColors(P: HTMLElement): void {
-  const info = baseInfo;
-  const s = section(P, '이 캐릭터', spec.base ? '다른 곳에서 만든 .vrm' : '');
-  if (!info) {
-    s.append(el('p', 'ws-note', '파일을 읽는 중이에요…'));
-    return;
-  }
-  s.append(el('p', 'ws-note', `${info.title}${info.authors ? ` · 만든 사람: ${info.authors}` : ''} · VRM ${info.version === '1' ? '1.0' : '0.x'}\n이용 조건: ${info.license || '적혀 있지 않음'}`));
-  s.append(el('p', 'ws-note', '이 파일은 몸·머리·옷을 공방 부품으로 바꿀 수는 없고, 재질마다 색을 덧입히거나 소품을 붙일 수 있어요. 다른 사람이 만든 캐릭터는 그 사람이 정한 이용 조건 안에서만 써 주세요.'));
-  if (!info.canModify) {
-    s.append(el('p', 'ws-note', '만든 사람이 수정을 막아 두어서 색은 바꿀 수 없어요.'));
-    return;
-  }
-  const c = section(P, '재질 색 덧입히기', '흰색이면 원래 색');
-  for (const m of info.materials) {
-    const row = el('div', 'ws-matrow');
-    row.append(el('span', 'ws-matrow__name', m.name));
-    const inp = el('input', 'ws-sw ws-matrow__color');
-    inp.type = 'color';
-    inp.value = spec.base!.tints[m.index] ?? '#ffffff';
-    inp.style.background = inp.value;
-    inp.addEventListener('input', () => {
-      inp.style.background = inp.value;
-      live((x) => (x.base!.tints[m.index] = inp.value));
-    });
-    inp.addEventListener('change', () => commit((x) => (x.base!.tints[m.index] = inp.value)));
-    const reset = el('button', 'ws-chip', '원래대로');
-    reset.type = 'button';
-    reset.addEventListener('click', () => commit((x) => delete x.base!.tints[m.index], true));
-    row.append(inp, reset);
-    c.append(row);
-  }
-}
-
 function renderSave(P: HTMLElement): void {
   let s = section(P, '이름');
   const name = el('input', 'ws-input');
@@ -516,23 +531,20 @@ function renderSave(P: HTMLElement): void {
       },
     },
     {
-      label: '📂 .vrm 파일 열기',
-      onClick: () => void openFile(),
-    },
-    {
       label: '처음 모습으로',
       onClick: () => commit((x) => {
-        if (x.base) {
-          x.base.tints = {};
-          x.custom = [];
-          return;
-        }
         const d = defaultSpec();
         Object.assign(x, { ...d, name: x.name, custom: x.custom });
       }, true),
     },
   ]);
-  s.append(el('p', 'ws-note', '"파일 열기": 공방에서 저장한 .vrm은 그대로 이어서 꾸밀 수 있어요. 다른 곳(VRoid 등)에서 만든 .vrm은 색 덧입히기와 소품 붙이기를 할 수 있어요.'));
+
+  s = section(P, '캐릭터 파일 (.pbchar)', '공방 전용');
+  buttons(s, [
+    { label: '💾 캐릭터 파일로 저장', primary: true, onClick: () => void saveCharFile() },
+    { label: '📂 캐릭터 파일 열기', onClick: () => void openCharFile() },
+  ]);
+  s.append(el('p', 'ws-note', '캐릭터 파일에는 모든 선택과 슬라이더, 색, 직접 넣은 소품까지 들어가요. 다시 열면 그대로 이어서 꾸밀 수 있고, 다른 폰으로 옮기거나 백업할 때도 써요. .vrm은 게임에 넣는 결과물이라 공방에서 다시 열지 않아요.'));
   const list = el('div', 'ws-slots');
   for (const slot of slots) {
     const row = el('div', 'ws-slot' + (slot.id === currentId ? ' is-on' : ''));
@@ -561,22 +573,35 @@ function renderSave(P: HTMLElement): void {
   P.append(el('p', 'ws-note ws-ver', `캐릭터 공방 v${__APP_VERSION__} · 바꾼 내용은 저절로 저장돼요.`));
 }
 
-async function openFile(): Promise<void> {
-  const file = await pickFile('.vrm,.glb,model/gltf-binary');
+async function saveCharFile(): Promise<void> {
+  try {
+    const { blob, missing } = await makeCharFile(cloneSpec(spec));
+    const url = URL.createObjectURL(blob);
+    const a = el('a');
+    a.href = url;
+    a.download = fileName(CHAR_EXT);
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    toast(`${fileName(CHAR_EXT)}을(를) 저장했어요.\n폰의 "다운로드" 폴더에 있어요.${missing.length ? `\n이 폰에 없는 소품은 빠졌어요: ${missing.join(', ')}` : ''}`, 5000);
+  } catch (e) {
+    toast(`저장하지 못했어요.\n${e instanceof Error ? e.message : String(e)}`, 6000);
+  }
+}
+
+async function openCharFile(): Promise<void> {
+  const file = await pickFile(`${CHAR_EXT},.json,application/json,application/octet-stream,text/plain`);
   if (!file) return;
   const busy = new LoadingOverlay(`${file.name} 여는 중…`);
   try {
-    const r = await openVrmFile(file, async (id) => !!(await storeGet(`part:${id}`).catch(() => undefined)));
+    const opened = await readCharFile(file);
     await saveNow(true);
-    const slot: Slot = { id: newId(), name: r.spec.name, spec: r.spec, updatedAt: Date.now() };
+    const slot: Slot = { id: newId(), name: opened.name, spec: opened, updatedAt: Date.now() };
     slots.unshift(slot);
     await storeSet(SLOTS_KEY, slots);
     await switchTo(slot.id);
-    if (r.kind === 'workshop') {
-      toast(`공방에서 만든 ${r.spec.name}을(를) 열었어요. 이어서 꾸밀 수 있어요.${r.missingParts.length ? `\n이 폰에 없는 소품은 뺐어요: ${r.missingParts.join(', ')}` : ''}`, 5000);
-    } else {
-      toast(`${r.spec.name}을(를) 열었어요.\n${r.info.canModify ? '색 덧입히기와 소품 붙이기를 할 수 있어요.' : '만든 사람이 수정을 막아 두어서 보기와 게임에서 쓰기만 돼요.'}`, 5000);
-    }
+    toast(`${opened.name}을(를) 열었어요. 이어서 꾸밀 수 있어요.`);
   } catch (e) {
     toast(`파일을 열지 못했어요.\n${e instanceof Error ? e.message : String(e)}`, 6000);
   } finally {
@@ -584,8 +609,8 @@ async function openFile(): Promise<void> {
   }
 }
 
-function fileName(): string {
-  return `${(spec.name || 'character').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)}.vrm`;
+function fileName(ext = '.vrm'): string {
+  return `${(spec.name || 'character').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40)}${ext}`;
 }
 
 function download(): void {

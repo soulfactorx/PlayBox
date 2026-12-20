@@ -26,6 +26,8 @@ export const MOUTHS: Opt<AvatarSpec['face']['mouth']>[] = [
   ['smile', '미소'], ['small', '작게'], ['open', '활짝'], ['cat', '고양이 입'], ['flat', '무표정'],
 ];
 
+export const NOSES: Opt<AvatarSpec['face']['noseStyle']>[] = [['shadow', '그림자'], ['dot', '점'], ['line', '선'], ['none', '없음']];
+
 export const TOPS: Opt<AvatarSpec['outfit']['top']>[] = [
   ['sailor', '세일러'], ['tee', '반팔'], ['long', '긴팔'], ['tank', '민소매'], ['hoodie', '후드'], ['dress', '원피스'],
 ];

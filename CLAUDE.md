@@ -19,7 +19,8 @@ PlayBox는 한 사람의 개인 게임 스튜디오다. 주인은 게임 개발 
 - `tools/workshop-snapshot/`: `npm run snapshot:workshop`. 공방 캐릭터 몇 가지(`variants.ts`)를 .vrm으로 써서 게임과 같은 방법으로 읽고, 앞·옆·뒤·얼굴·눈 감음·달리기를 `shots/workshop.png`로 그린다. 공방 모양을 고치면 이 그림을 본다.
 - `games/workshop/` (캐릭터 공방, 웹 전용 스튜디오 도구, `playbox.kind: "tool"`): 부품을 골라 캐릭터를 만들고 .vrm으로 저장한다.
   - `src/avatar/`: 모양을 전부 코드로 만든다 (에셋 파일 없음, VRoid 부품 안 씀). `spec.ts`(설정 한 벌, 저장은 이것만), `skeleton.ts`(키·등신·체형 → 뼈 위치), `geom.ts`(관 쓸기·가중치), `body.ts`, `face.ts`(얼굴은 평평한 색 조각, 깜빡임 모프), `hair.ts`(캡 + 다발, 머리·몸통 충돌), `outfit.ts`(몸 고리를 부풀린 옷), `rig.ts`(흔들리는 뼈 사슬·충돌 구 → VRMC_springBone, center는 hips), `model.ts`, `vrm-writer.ts`(VRM 1.0 + MToon + 표정 직접 쓰기, `asset.extras.playboxWorkshop`에 설정을 넣어 다시 열 수 있게).
-  - `src/external.ts`: 다른 곳에서 만든 .vrm 열기 (원본은 IndexedDB `vrm:<id>`, 재질 색 덧입히기와 소품을 뼈 노드 자식으로, VRM 이용 조건이 수정 금지면 보기만).
+  - `src/avatar/sculpt.ts`: 세밀 조정 슬라이더 목록(FACE_SCULPT·BODY_SCULPT). 값은 `spec.face.sculpt`·`spec.body.sculpt`에 저장, 모양 코드는 `sv(값들, 키)`로 읽는다. 새 조정은 여기 한 줄 + 모양 코드.
+  - `src/charfile.ts`: 공방 전용 캐릭터 파일 `.pbchar` (JSON: 설정 + 소품 .glb base64). 주인 결정(2026-12-20): .vrm은 결과물로만 쓰고 공방에서 다시 열지 않는다.
   - 미리보기는 만든 .vrm을 `loadCharacter`로 다시 읽어 게임과 똑같이 보여 준다. 내 소품(.glb)은 IndexedDB `part:<id>`에 보관.
   - APK를 만들지 않는다 (Capacitor 웹뷰는 파일 내려받기가 안 됨). 사이트 첫 화면에 "열기" 버튼으로 뜬다.
 - `games/<게임-id>/`: 게임 하나. Vite + TypeScript + Three.js. `android/`는 Capacitor 안드로이드 프로젝트.
