@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraRelativeMove, stickFromDrag, turnTowards, wrapAngle } from './math';
+import { cameraRelativeMove, gaitPlaybackRate, gaitWeights, jumpVelocity, stickFromDrag, turnTowards, wrapAngle } from './math';
 
 const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 5);
 
@@ -48,5 +48,43 @@ describe('angles', () => {
     // 반쯤 갔을 때 0 근처를 지나가지 않는다.
     const half = turnTowards(Math.PI - 0.0175, -Math.PI + 0.0175, Math.LN2, 1);
     expect(Math.abs(half)).toBeGreaterThan(3);
+  });
+});
+
+describe('gaitWeights', () => {
+  const g = { walk: 1.4, run: 3.6, sprint: 5 };
+  it('서 있으면 서기만', () => {
+    expect(gaitWeights(0, g)).toEqual({ idle: 1, walk: 0, run: 0, sprint: 0 });
+  });
+  it('걷기 속도면 걷기만, 그 사이는 섞는다', () => {
+    expect(gaitWeights(1.4, g).walk).toBeCloseTo(1);
+    const mid = gaitWeights(2.5, g);
+    expect(mid.walk).toBeCloseTo(0.5);
+    expect(mid.run).toBeCloseTo(0.5);
+  });
+  it('합은 항상 1', () => {
+    for (const s of [0.1, 0.7, 1.4, 2, 3.6, 4.2, 5, 9]) {
+      const w = gaitWeights(s, g);
+      expect(w.idle + w.walk + w.run + w.sprint).toBeCloseTo(1);
+    }
+  });
+  it('전력질주 동작이 없으면 뛰기에서 멈춘다', () => {
+    expect(gaitWeights(9, { walk: 1, run: 3, sprint: 0 }).run).toBe(1);
+  });
+});
+
+describe('gaitPlaybackRate', () => {
+  const g = { walk: 1.4, run: 3.6, sprint: 0 };
+  it('동작 원래 속도와 같으면 1배', () => {
+    expect(gaitPlaybackRate(3.6, gaitWeights(3.6, g), g)).toBeCloseTo(1);
+  });
+  it('범위를 넘지 않는다', () => {
+    expect(gaitPlaybackRate(20, gaitWeights(20, g), g)).toBe(1.4);
+  });
+});
+
+describe('jumpVelocity', () => {
+  it('v² = 2gh', () => {
+    expect(jumpVelocity(1.25, 20)).toBeCloseTo(Math.sqrt(50));
   });
 });

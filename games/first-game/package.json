@@ -1,6 +1,6 @@
 {
   "name": "@playbox-game/first-game",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "playbox": {
@@ -16,6 +16,7 @@
   "dependencies": {
     "@capacitor/android": "^8.7.1",
     "@capacitor/core": "^8.7.1",
+    "@pixiv/three-vrm": "^3.6.1",
     "@playbox/core": "*",
     "three": "^0.187.0"
   },

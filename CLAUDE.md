@@ -7,9 +7,17 @@ PlayBox는 한 사람의 개인 게임 스튜디오다. 주인은 게임 개발 
 
 ## 저장소 구조
 - `packages/core` (`@playbox/core`): 모든 게임이 같이 쓰는 부품. 렌더러(WebGPU→WebGL2 자동 전환), 게임 루프, 프레임 수 표시, 터치 조작, 3인칭 카메라, 순수 계산(`math.ts`).
+  - `input/action-button.ts`: 점프·공격 같은 화면 버튼 (`consumePress()`, PC 키 연결).
+  - `camera/follow-camera.ts`: `collide`(벽에 막히면 당겨짐), `groundAt`(언덕 속으로 안 들어감) 옵션.
+  - `character/load-character.ts`: `.vrm` 또는 사람 뼈대 `.glb`를 불러온다. MToon(툰+외곽선)을 WebGPU용 `MToonNodeMaterial`로 만들고, `.glb`는 메모리에서 VRM으로 바꾼다(뼈 이름 추측은 `rig-maps.ts`). 팔이 A자면 `restCorrection`으로 T자 보정.
+  - `character/retarget.ts`: 다른 뼈대의 동작을 VRM 정규화 뼈대용으로 다시 찍는다. 원본은 바인드 자세가 T자이고 +Z를 봐야 한다. 클립 `userData.retarget`에 원래 이동 속도와 발 박자를 재어 둔다.
+  - `character/motion-library.ts`: 동작 모음 .glb 불러오기, 이름으로 골라 캐릭터용으로 바꾸기.
+  - `character/locomotion.ts` (`LocomotionAnimator`): 속도에 맞춘 서기·걷기·뛰기·전력질주 섞기(발 박자 맞춤), 점프→공중→착지. `vrm.update(dt)`까지 대신 부른다.
+  - `physics.ts`: 원(캐릭터) 대 돌아간 상자 밀어내기, 발밑 높이(지형+상자 윗면). `toon.ts`: 배경용 툰 재질. `ui.ts`: 불러오기 막대, 토스트, 파일 고르기.
+- `tools/pose-snapshot/`: `npm run snapshot`. GPU 없이 캐릭터에 동작을 입혀 앞·옆 모습을 `shots/poses.png`로 그린다. 동작을 바꾸거나 새 캐릭터를 넣으면 이 그림을 보고 확인한다.
 - `games/<게임-id>/`: 게임 하나. Vite + TypeScript + Three.js. `android/`는 Capacitor 안드로이드 프로젝트.
 - `templates/game/`: 새 게임 틀. `npm run new-game -- <id> "<제목>"` 이 이걸 복사해 이름을 채운다.
-- `scripts/`: `new-game.mjs`(새 게임), `build-site.mjs`(Pages용 사이트 빌드).
+- `scripts/`: `new-game.mjs`(새 게임), `build-site.mjs`(Pages용 사이트 빌드), `pack-motions.mjs`(동작 모음에서 필요한 동작만 골라 작은 .glb로).
 - `studio.json`: 스튜디오 이름, GitHub 주인/저장소, 앱 ID 앞부분.
 - `tools/android/playbox-public.keystore`: APK 공개 서명 열쇠 (비밀번호 `playbox`). 모든 게임이 같이 쓴다.
 - `docs/`: 회고(`retro.md`), 플레이 테스트 양식(`playtest.md`).
@@ -19,7 +27,12 @@ PlayBox는 한 사람의 개인 게임 스튜디오다. 주인은 게임 개발 
 - 렌더링은 `createRenderer`로 만든다. 주소에 `?gl=webgl`을 붙이면 WebGL 2 강제, `?pr=1.5`로 픽셀 비율 상한을 바꿔 성능 비교를 할 수 있다.
 - 시간에 따른 움직임은 `dt`(초)를 곱하고, 부드럽게 따라가기는 `damp`처럼 프레임 수와 무관한 식을 쓴다.
 - 화면 터치는 Pointer Events로 받는다. 왼쪽 절반 = 이동 조이스틱, 오른쪽 절반 = 카메라. 버튼을 추가할 땐 그 위에서 `pointerdown`의 전파를 막는다.
-- 그림·모델 같은 에셋은 `games/<id>/public/` 아래에 두고, 파일 하나 100MB 미만(가능하면 몇 MB)으로 압축한다.
+- 그림·모델 같은 에셋은 `games/<id>/public/assets/` 아래에 두고, 파일 하나 100MB 미만(가능하면 몇 MB)으로 압축한다.
+  - 캐릭터: `public/assets/characters/*.vrm` (VRM 1.0이 가장 좋음, 0.x와 뼈대 .glb도 됨). 게임의 `src/config.ts`에서 고른다.
+  - 동작: `public/assets/motions/*.glb` (뼈대+동작만, `npm run pack-motions`로 줄임).
+  - 에셋을 넣으면 그 게임 `CREDITS.md`에 출처와 라이선스를 적는다. 라이선스를 확인하지 못한 에셋은 넣지 않는다.
+- 이 세션에서 내려받기 되는 곳: npm, GitHub(공개 저장소 git clone). opengameart.org 같은 에셋 사이트는 막혀 있었다 (2026-12). 무료 에셋은 GitHub에 올라온 사본을 찾는다.
+- three-vrm은 `@pixiv/three-vrm`(로더)와 `@pixiv/three-vrm/nodes`(WebGPU용 `MToonNodeMaterial`)를 쓴다.
 - 렌더러와 무관한 계산은 `math.ts`처럼 순수 함수로 빼고 `*.test.ts`로 테스트한다.
 
 ## 성능 예산 (S25 기준)

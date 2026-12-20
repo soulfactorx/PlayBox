@@ -9,6 +9,13 @@ export interface FollowCameraOptions {
   sensitivity?: number;
   minPitch?: number;
   maxPitch?: number;
+  /**
+   * 카메라가 벽 뒤로 들어가지 않게: 초점(from)에서 dir 방향으로 maxDist 안에 부딪히는 것이 있으면 그 거리를 돌려준다.
+   * 없으면 maxDist를 돌려준다.
+   */
+  collide?: (from: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => number;
+  /** 그 자리 땅 높이 (카메라가 언덕 속으로 들어가지 않게) */
+  groundAt?: (x: number, z: number) => number;
 }
 
 /**
@@ -26,6 +33,10 @@ export class FollowCamera {
   private readonly maxPitch: number;
   private readonly focus = new THREE.Vector3();
   private started = false;
+  private currentDistance = 0;
+  private readonly collide?: FollowCameraOptions['collide'];
+  private readonly groundAt?: FollowCameraOptions['groundAt'];
+  private readonly dir = new THREE.Vector3();
 
   constructor(opts: FollowCameraOptions = {}) {
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
@@ -34,6 +45,9 @@ export class FollowCamera {
     this.sensitivity = opts.sensitivity ?? 0.006;
     this.minPitch = opts.minPitch ?? -0.15;
     this.maxPitch = opts.maxPitch ?? 1.2;
+    this.collide = opts.collide;
+    this.groundAt = opts.groundAt;
+    this.currentDistance = this.distance;
   }
 
   /** 화면 드래그 픽셀만큼 돌린다. 오른쪽으로 끌면 오른쪽을 보고, 아래로 끌면 위에서 내려다본다. */
@@ -52,19 +66,20 @@ export class FollowCamera {
     } else {
       // 초점은 살짝 늦게 따라가서 움직임이 부드럽다.
       this.focus.x = damp(this.focus.x, fx, 14, dt);
-      this.focus.y = damp(this.focus.y, fy, 14, dt);
+      this.focus.y = damp(this.focus.y, fy, 8, dt); // 위아래는 조금 더 천천히 (점프할 때 화면이 덜 흔들림)
       this.focus.z = damp(this.focus.z, fz, 14, dt);
     }
     const cosP = Math.cos(this.pitch);
-    const back = this.distance * cosP;
+    this.dir.set(Math.sin(this.yaw) * cosP, Math.sin(this.pitch), Math.cos(this.yaw) * cosP);
+    // 벽에 막히면 바로 당겨 오고, 벽이 없어지면 천천히 원래 거리로 돌아간다.
+    let want = this.distance;
+    if (this.collide) want = Math.max(0.6, Math.min(want, this.collide(this.focus, this.dir, this.distance) - 0.25));
+    this.currentDistance = want < this.currentDistance ? want : damp(this.currentDistance, want, 4, dt);
     const cam = this.camera.position;
-    cam.set(
-      this.focus.x + Math.sin(this.yaw) * back,
-      this.focus.y + Math.sin(this.pitch) * this.distance,
-      this.focus.z + Math.cos(this.yaw) * back,
-    );
+    cam.copy(this.focus).addScaledVector(this.dir, this.currentDistance);
     // 땅 밑으로 내려가지 않게
-    if (cam.y < 0.3) cam.y = 0.3;
+    const floor = (this.groundAt ? this.groundAt(cam.x, cam.z) : 0) + 0.3;
+    if (cam.y < floor) cam.y = floor;
     this.camera.lookAt(this.focus);
   }
 }

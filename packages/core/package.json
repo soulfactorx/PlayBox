@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PlayBox 공용 부품: 렌더러, 게임 루프, 프레임 수 표시, 터치 조작, 3인칭 카메라",
+  "description": "PlayBox 공용 부품: 렌더러, 게임 루프, 프레임 수 표시, 터치 조작·버튼, 3인칭 카메라, 캐릭터 불러오기(VRM/glb), 동작 바꾸기·섞기, 툰 재질, 간단한 물리",
   "exports": {
     ".": "./src/index.ts",
     "./style.css": "./src/style.css"
   },
   "peerDependencies": {
-    "three": ">=0.187.0"
+    "three": ">=0.187.0",
+    "@pixiv/three-vrm": ">=3.6.1"
   }
 }

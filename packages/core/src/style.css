@@ -101,3 +101,85 @@ html.pb-game body {
   white-space: pre-wrap;
   z-index: 100;
 }
+
+/* 행동 버튼 (점프 등) */
+.pb-action {
+  position: fixed;
+  z-index: 15;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  background: rgba(20, 24, 32, 0.35);
+  color: #fff;
+  font: 700 18px/1 system-ui, -apple-system, 'Noto Sans KR', sans-serif;
+  touch-action: none;
+  padding: 0;
+  transition: transform 0.08s, background 0.08s;
+}
+.pb-action--down {
+  transform: scale(0.9);
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* 불러오는 중 표시 */
+.pb-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(13, 15, 20, 0.92);
+  color: #eef0f4;
+  font: 600 16px/1.5 system-ui, -apple-system, 'Noto Sans KR', sans-serif;
+  transition: opacity 0.3s;
+}
+.pb-loading__bar {
+  width: min(260px, 70vw);
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.pb-loading__bar > div {
+  height: 100%;
+  width: 0;
+  background: #7fb2ff;
+  transition: width 0.15s;
+}
+.pb-loading--done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 화면 위 작은 글자 버튼 (메뉴 등) */
+.pb-chip {
+  position: fixed;
+  z-index: 20;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font: 600 13px/1 system-ui, -apple-system, 'Noto Sans KR', sans-serif;
+}
+
+/* 잠깐 떴다 사라지는 안내 */
+.pb-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  transform: translateX(-50%);
+  z-index: 40;
+  max-width: 86vw;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font: 500 14px/1.5 system-ui, -apple-system, 'Noto Sans KR', sans-serif;
+  white-space: pre-line;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}

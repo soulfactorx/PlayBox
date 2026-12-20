@@ -60,3 +60,63 @@ export function cameraRelativeMove(input: Vec2, yaw: number): { x: number; z: nu
 export function headingFromMove(x: number, z: number): number {
   return Math.atan2(x, z);
 }
+
+/** 걷기·뛰기 동작이 원래 속도로 재생될 때 나아가는 속도 (m/s) */
+export interface GaitSpeeds {
+  walk: number;
+  run: number;
+  /** 없으면 0 */
+  sprint: number;
+}
+
+export interface GaitWeights {
+  idle: number;
+  walk: number;
+  run: number;
+  sprint: number;
+}
+
+/**
+ * 이동 속도에 따라 서기·걷기·뛰기·전력질주 동작을 얼마씩 섞을지 정한다.
+ * 0 → 서기, walk 속도 → 걷기, run 속도 → 뛰기, sprint 속도 이상 → 전력질주. 그 사이는 직선으로 섞는다.
+ * 네 값의 합은 항상 1이다.
+ */
+export function gaitWeights(speed: number, g: GaitSpeeds): GaitWeights {
+  const w: GaitWeights = { idle: 0, walk: 0, run: 0, sprint: 0 };
+  const points: [keyof GaitWeights, number][] = [['idle', 0], ['walk', g.walk], ['run', g.run]];
+  if (g.sprint > g.run) points.push(['sprint', g.sprint]);
+  const s = Math.max(0, speed);
+  if (s <= 0) {
+    w.idle = 1;
+    return w;
+  }
+  for (let i = 1; i < points.length; i++) {
+    const [aName, a] = points[i - 1];
+    const [bName, b] = points[i];
+    if (s <= b) {
+      const t = b > a ? (s - a) / (b - a) : 1;
+      w[aName] = 1 - t;
+      w[bName] = t;
+      return w;
+    }
+  }
+  w[points[points.length - 1][0]] = 1;
+  return w;
+}
+
+/**
+ * 섞인 걷기·뛰기 동작을 얼마나 빠르게 재생할지. 실제 이동 속도 ÷ 섞인 동작의 원래 속도.
+ * 너무 느리거나 빠르면 어색하므로 min..max로 묶는다. 움직이는 동작이 없으면 1.
+ */
+export function gaitPlaybackRate(speed: number, w: GaitWeights, g: GaitSpeeds, min = 0.6, max = 1.4): number {
+  const moving = w.walk + w.run + w.sprint;
+  if (moving <= 1e-4) return 1;
+  const natural = (w.walk * g.walk + w.run * g.run + w.sprint * g.sprint) / moving;
+  if (natural <= 1e-4) return 1;
+  return clamp(speed / natural, min, max);
+}
+
+/** 원하는 점프 높이(m)에 필요한 처음 위 속도 (m/s). g는 중력 가속도. */
+export function jumpVelocity(height: number, gravity: number): number {
+  return Math.sqrt(2 * Math.max(0, height) * Math.max(0, gravity));
+}

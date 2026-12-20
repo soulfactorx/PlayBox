@@ -13,9 +13,13 @@
     "test": "vitest run",
     "build:site": "node scripts/build-site.mjs",
     "new-game": "node scripts/new-game.mjs",
-    "check": "npm run typecheck && npm test && npm run build:site"
+    "check": "npm run typecheck && npm test && npm run build:site",
+    "snapshot": "vitest run --config tools/pose-snapshot/vitest.config.ts --silent=false",
+    "pack-motions": "node scripts/pack-motions.mjs"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/node": "^22.10.0",
     "@types/three": "^0.187.0",
     "typescript": "^5.9.3",
