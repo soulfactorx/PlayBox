@@ -80,10 +80,22 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
     const kids = BONE_NAMES.filter((c) => BONE_PARENT[c] === b).map((c) => boneNode.get(c)!);
     if (kids.length) nodes[boneNode.get(b)!].children = kids;
   }
-  const joints = BONE_NAMES.map((b) => boneNode.get(b)!);
-  const ibm = new Float32Array(16 * BONE_NAMES.length);
-  BONE_NAMES.forEach((b, i) => {
-    const p = sk.pos[b];
+  // 흔들리는 뼈 (사람 뼈대가 아닌 추가 뼈)
+  const rig = model.rig;
+  const nodeOf = new Map<string, number>(BONE_NAMES.map((b) => [b, boneNode.get(b)!]));
+  for (const e of rig.extra) {
+    const pp = rig.pos(e.parent);
+    const n = nodes.length;
+    nodes.push({ name: e.name, translation: [e.pos[0] - pp[0], e.pos[1] - pp[1], e.pos[2] - pp[2]] });
+    nodeOf.set(e.name, n);
+    const parent = nodes[nodeOf.get(e.parent)!];
+    parent.children = [...((parent.children as number[] | undefined) ?? []), n];
+  }
+  const jointNames = [...BONE_NAMES, ...rig.extra.map((e) => e.name)];
+  const joints = jointNames.map((b) => nodeOf.get(b)!);
+  const ibm = new Float32Array(16 * jointNames.length);
+  jointNames.forEach((b, i) => {
+    const p = rig.pos(b);
     ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1], i * 16);
   });
   const skins = [{ joints, inverseBindMatrices: accessor(ibm, 'MAT4'), skeleton: boneNode.get('hips') }];
@@ -98,14 +110,15 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
     transparentWithZWrite: false,
     renderQueueOffsetNumber: 0,
     shadeColorFactor: lin(shade),
-    shadingShiftFactor: flat ? 0 : -0.05,
-    shadingToonyFactor: flat ? 1 : 0.92,
+    // 애니풍: 그늘 경계는 또렷하되 살짝 부드럽게, 가장자리에 은은한 테두리 빛(림 라이트)
+    shadingShiftFactor: flat ? 0 : -0.12,
+    shadingToonyFactor: flat ? 1 : 0.86,
     giEqualizationFactor: 0.9,
     matcapFactor: [0, 0, 0],
-    parametricRimColorFactor: [0, 0, 0],
-    rimLightingMixFactor: 1,
-    parametricRimFresnelPowerFactor: 5,
-    parametricRimLiftFactor: 0,
+    parametricRimColorFactor: flat ? [0, 0, 0] : [0.22, 0.2, 0.26],
+    rimLightingMixFactor: 0.6,
+    parametricRimFresnelPowerFactor: 3.5,
+    parametricRimLiftFactor: flat ? 0 : 0.04,
     outlineWidthMode: outline > 0 ? 'worldCoordinates' : 'none',
     outlineWidthFactor: outline,
     outlineColorFactor: lin(outlineColor),
@@ -131,7 +144,7 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
   // ---------- 메시 ----------
   const meshes: Record<string, unknown>[] = [];
   const meshNodes: number[] = [];
-  const expressionBinds: Record<string, { node: number; index: number; weight: number }[]> = { blink: [], blinkLeft: [], blinkRight: [] };
+  const expressionBinds: Record<string, { node: number; index: number; weight: number }[]> = { blink: [], blinkLeft: [], blinkRight: [], happy: [], angry: [], sad: [], surprised: [] };
   for (const m of model.meshes) {
     if (!m.triCount) continue;
     const n = m.count;
@@ -205,7 +218,7 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
   for (const b of BONE_NAMES) humanBones[b] = { node: boneNode.get(b)! };
   const preset: Record<string, unknown> = {};
   for (const [k, binds] of Object.entries(expressionBinds)) {
-    if (binds.length) preset[k] = { morphTargetBinds: binds, isBinary: false, overrideBlink: 'none', overrideLookAt: 'none', overrideMouth: 'none' };
+    if (binds.length) preset[k] = { morphTargetBinds: binds, isBinary: false, overrideBlink: k.startsWith('blink') ? 'none' : 'block', overrideLookAt: 'none', overrideMouth: 'none' };
   }
   const vrm = {
     specVersion: '1.0',
@@ -231,11 +244,31 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
     expressions: { preset, custom: {} },
   };
 
+  // 흔들림 설정 (VRMC_springBone)
+  const groups = ['head', 'body', 'legs'] as const;
+  const springExt = rig.springs.length
+    ? {
+        specVersion: '1.0',
+        colliders: rig.colliders.map((c) => ({
+          node: nodeOf.get(c.bone)!,
+          shape: c.tail ? { capsule: { offset: c.offset, radius: c.radius, tail: c.tail } } : { sphere: { offset: c.offset, radius: c.radius } },
+        })),
+        colliderGroups: groups.map((g) => ({ name: g, colliders: rig.colliders.map((c, i) => (c.group === g ? i : -1)).filter((i) => i >= 0) })),
+        springs: rig.springs.map((sp) => ({
+          name: sp.name,
+          // 엉덩이 기준으로 흔들림을 계산해, 달려서 생기는 이동 자체로는 머리가 뒤로 날리지 않게
+          center: nodeOf.get('hips')!,
+          joints: sp.joints.map((j) => ({ node: nodeOf.get(j)!, hitRadius: sp.hitRadius, stiffness: sp.stiffness, gravityPower: sp.gravity, gravityDir: [0, -1, 0], dragForce: sp.drag })),
+          colliderGroups: sp.colliderGroups.map((g) => groups.indexOf(g)),
+        })),
+      }
+    : null;
+
   const json: Record<string, unknown> = {
     // 공방에서 다시 열면 그대로 이어 꾸밀 수 있게 설정을 같이 넣어 둔다
     asset: { version: '2.0', generator: 'PlayBox 캐릭터 공방', extras: { playboxWorkshop: model.spec } },
-    extensionsUsed: ['VRMC_vrm', 'VRMC_materials_mtoon'],
-    extensions: { VRMC_vrm: vrm },
+    extensionsUsed: ['VRMC_vrm', 'VRMC_materials_mtoon', ...(springExt ? ['VRMC_springBone'] : [])],
+    extensions: { VRMC_vrm: vrm, ...(springExt ? { VRMC_springBone: springExt } : {}) },
     scene: 0,
     scenes: [{ nodes: [boneNode.get('hips')!, ...meshNodes] }],
     nodes,

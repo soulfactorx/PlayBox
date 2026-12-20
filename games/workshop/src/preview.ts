@@ -34,6 +34,8 @@ export class Preview {
   private zoom = 1;
   private framing: Framing = 'full';
   pose: Pose = 'idle';
+  /** 미리보기 표정 */
+  expression = 'none';
   private height = 1.6;
   private walkPhase = 0;
 
@@ -58,10 +60,13 @@ export class Preview {
     canvas.classList.remove('pb-canvas');
     canvas.classList.add('ws-canvas');
     this.scene.background = new THREE.Color('#2a2638');
-    const hemi = new THREE.HemisphereLight('#ffffff', '#6a6080', 1.6);
-    const sun = new THREE.DirectionalLight('#ffffff', 2.2);
-    sun.position.set(1.5, 3, 2.5);
-    this.scene.add(hemi, sun);
+    // 앞 위쪽에서 오는 따뜻한 빛 + 하늘빛 주변광 (MToon 그늘 경계가 얼굴에 예쁘게 지도록)
+    const hemi = new THREE.HemisphereLight('#f4f2ff', '#5a5070', 1.5);
+    const sun = new THREE.DirectionalLight('#fff4ea', 2.4);
+    sun.position.set(1.2, 2.6, 3);
+    const fill = new THREE.DirectionalLight('#b8c4ff', 0.5);
+    fill.position.set(-2, 1, -1.5);
+    this.scene.add(hemi, sun, fill);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(0.9, 48), new THREE.MeshBasicMaterial({ color: '#3a3450' }));
     floor.rotation.x = -Math.PI / 2;
     this.scene.add(floor);
@@ -120,6 +125,10 @@ export class Preview {
     }
   }
 
+  setExpression(e: string): void {
+    this.expression = e;
+  }
+
   setFraming(f: Framing): void {
     this.framing = f;
     this.zoom = 1;
@@ -138,7 +147,9 @@ export class Preview {
         ch.vrm.humanoid.resetNormalizedPose();
         ch.vrm.update(dt);
       }
-      this.blink?.update(dt);
+      const em = ch.vrm.expressionManager;
+      if (em) for (const e of ['happy', 'angry', 'sad', 'surprised']) if (em.getExpression(e)) em.setValue(e, this.expression === e ? 1 : 0);
+      if (this.expression === 'none' || this.expression === 'surprised') this.blink?.update(dt);
       this.walkPhase += dt;
     }
     // 카메라

@@ -6,13 +6,15 @@ import { armRings, footRings, legRings, profile, torsoDims, torsoRings } from '.
 import { eyeLayout } from './face';
 import type { AvatarSpec } from './spec';
 import { darken, lighten, mix, type MaterialDef } from './materials';
+import { normWeights } from './geom';
+import type { Rig } from './rig';
 
 export interface OutfitResult {
   meshes: MeshData[];
   materials: Record<string, MaterialDef>;
 }
 
-export function buildOutfit(sk: Skeleton, spec: AvatarSpec): OutfitResult {
+export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = null): OutfitResult {
   const o = spec.outfit;
   const d = sk.d;
   const ws = d.ws;
@@ -102,6 +104,7 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec): OutfitResult {
     const k = smooth(0, 1, depthT) * smooth(0.0, 0.6, Math.abs(p[0]) / (d.hipHalf + 1e-3)) * 0.85;
     return blend(bi('hips'), bi(side), k);
   };
+  let skirtNo = 0;
   const skirt = (len: number, flare: number, pleats: number) => {
     const m = M('bottom', o.bottomColor);
     const y0 = d.waistY + 0.012 * ws;
@@ -109,6 +112,27 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec): OutfitResult {
     const { xs, zs, cz } = torsoDims(sk);
     const n = 12;
     const rings: Ring[] = [];
+    // 흔들리는 뼈 사슬: 치마 둘레에 8줄
+    const NCH = 8;
+    let chainW: ((t: number) => Weights)[] | null = null;
+    if (rig && len > 0.12) {
+      chainW = [];
+      const sn = skirtNo++;
+      for (let k = 0; k < NCH; k++) {
+        const th = (k / NCH) * Math.PI * 2;
+        const path: Vec3[] = [];
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          const y = lerp(y0, y1, t);
+          const hip = smooth(0, 0.35, t);
+          const bx = Math.max(profile(xs, Math.max(y, d.hipY)), lerp(d.waistHalf, d.hipHalf, hip)) + 0.01 * ws;
+          const bz = Math.max(profile(zs, Math.max(y, d.hipY)), lerp(profile(zs, d.waistY), profile(zs, d.hipY), hip)) + 0.012 * ws;
+          const fl = 1 + flare * smooth(0.15, 1, t) * t;
+          path.push([Math.sin(th) * bx * fl * 0.92, y, profile(cz, Math.max(y, d.hipY)) + Math.cos(th) * bz * fl * 0.92]);
+        }
+        chainW.push(rig.chain(`skirt${sn}_${k}`, 'hips', path, { stiffness: 2.2, gravity: 0.15, drag: 0.6, hitRadius: 0.025, colliderGroups: ['legs', 'body'] }, [0.2, 0.45, 0.7, 1]));
+      }
+    }
     for (let i = 0; i <= n; i++) {
       const t = i / n;
       const y = lerp(y0, y1, t);
@@ -121,7 +145,20 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec): OutfitResult {
         a: [0, 0, 1], b: [1, 0, 0],
         r1: bz * fl, r2: bx * fl,
         w: [[bi('hips'), 1]],
-        wAt: (p) => legWeights(p, t),
+        wAt: (p) => {
+          const lw = legWeights(p, t);
+          if (!chainW) return lw;
+          let a = Math.atan2(p[0], p[2] - profile(cz, Math.max(y, d.hipY)));
+          if (a < 0) a += Math.PI * 2;
+          const f = (a / (Math.PI * 2)) * NCH;
+          const k0 = Math.floor(f) % NCH, k1 = (k0 + 1) % NCH, u = f - Math.floor(f);
+          const c = 0.7 * smooth(0.05, 0.5, t);
+          const out: Weights = [];
+          for (const [b, w] of lw) out.push([b, w * (1 - c)]);
+          for (const [b, w] of chainW[k0](t)) out.push([b, w * c * (1 - u)]);
+          for (const [b, w] of chainW[k1](t)) out.push([b, w * c * u]);
+          return normWeights(out);
+        },
         shape: pleats ? (th) => 1 + 0.045 * Math.abs(Math.sin(th * pleats)) * smooth(0.1, 0.6, t) : undefined,
       });
     }

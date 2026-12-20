@@ -5,7 +5,8 @@ import { boneIndex as bi, type Skeleton, type Vec3 } from './skeleton';
 import { add, blend, clamp, cross, dot, frames, latLong, len, lerp, MeshData, mul, norm, smooth, sub, sweep, type Ring, type Weights } from './geom';
 import { profile, torsoDims } from './body';
 import type { HairSpec } from './spec';
-import type { MaterialDef } from './materials';
+import { darken, lighten, mix, type MaterialDef } from './materials';
+import { pathLength, type Rig, type SpringChain } from './rig';
 
 interface Clump {
   /** 뿌리 위치 (경도 az: 0 = 앞, +π/2 = 캐릭터 왼쪽 / 고도 el: 0 = 머리 가운데 높이, π/2 = 정수리) */
@@ -117,8 +118,20 @@ class HairBuilder {
     return blend(bi('upperChest'), bi('head'), smooth(d.shoulderY - 0.02, d.chinY + d.headH * 0.05, y));
   }
 
-  /** 다발 하나 */
-  clump(c: Clump): void {
+  /** 흔들림 묶음별로 모아 둔 다발 (나중에 뼈 사슬을 만들고 그린다) */
+  pending = new Map<string, { out: Vec3[]; n0: Vec3; c: Clump }[]>();
+
+  /** 다발 하나. group을 주면 같은 묶음끼리 흔들리는 뼈 사슬을 같이 쓴다 */
+  clump(c: Clump, group?: string): void {
+    const sim = this.simulate(c);
+    if (group) {
+      const g = this.pending.get(group) ?? [];
+      g.push(sim);
+      this.pending.set(group, g);
+    } else this.emit(sim, (_t, q) => this.weights(q[1]));
+  }
+
+  private simulate(c: Clump): { out: Vec3[]; n0: Vec3; c: Clump } {
     const root = c.rootPos ?? this.scalp(c.az, c.el, 0.97);
     const n0 = this.normalAt(root);
     const steps = 22;
@@ -133,16 +146,13 @@ class HairBuilder {
       dir = norm(lerp3v(dir, g, 0.45));
       let np = add(p, mul(dir, stepLen));
       np = this.collide(np);
-      // 밀려난 만큼 방향도 고친다
       dir = norm(sub(np, p));
       p = np;
       pts.push(p);
       if (c.endY !== undefined && p[1] <= c.endY) break;
     }
-    // 길이를 고르게 다시 나눈다
     const path = resample(pts, 14);
     const total = path.reduce((s, q, i) => (i ? s + len(sub(q, path[i - 1])) : 0), 0);
-    // 물결·컬·끝 말기
     const fr = frames(path, n0);
     const out: Vec3[] = path.map((q, i) => {
       const t = i / (path.length - 1);
@@ -159,16 +169,58 @@ class HairBuilder {
       }
       return r;
     });
+    return { out, n0, c };
+  }
+
+  private emit(sim: { out: Vec3[]; n0: Vec3; c: Clump }, wf: (t: number, q: Vec3) => Weights): void {
+    const { out, n0, c } = sim;
     const f2 = frames(out, n0);
     const sharp = c.sharp ?? 1;
     const rings: Ring[] = out.map((q, i) => {
       const t = i / (out.length - 1);
       const bodyW = smooth(0, 0.12, t) * 0.25 + 0.75;
       const tip = lerp(1 - Math.pow(smooth(0.45, 1, t), 1.3) * 0.96, 1 - smooth(0.85, 1, t) * 0.3, 1 - sharp);
-      return { c: q, a: f2[i].a, b: f2[i].b, r1: c.width * bodyW * tip, r2: c.thick * (0.6 + 0.4 * tip), w: this.weights(q[1]) };
+      return { c: q, a: f2[i].a, b: f2[i].b, r1: c.width * bodyW * tip, r2: c.thick * (0.6 + 0.4 * tip), w: wf(t, q) };
     });
     const target = c.material ? this.mesh(c.material) : this.m;
     sweep(target, rings, { segs: 6, capStart: true, capEnd: true, capBulge: 0.2 });
+  }
+
+  /** 묶음마다 평균 길을 따라 흔들리는 뼈 사슬을 만들고 다발을 그린다 */
+  flush(rig: Rig | null, params: (group: string) => Omit<SpringChain, 'name' | 'joints'>): void {
+    for (const [group, sims] of this.pending) {
+      const avg: Vec3[] = sims[0].out.map((_, i) => {
+        const s = sims.reduce((acc, x) => add(acc, x.out[i]), [0, 0, 0] as Vec3);
+        return mul(s, 1 / sims.length);
+      });
+      if (rig && pathLength(avg) > 0.1) {
+        const wf = rig.chain(`hair_${group}`, 'head', avg, params(group));
+        for (const sim of sims) this.emit(sim, (t) => wf(t));
+      } else for (const sim of sims) this.emit(sim, (_t, q) => this.weights(q[1]));
+    }
+    this.pending.clear();
+  }
+
+  /** 머리 위 반짝이는 띠 (천사링) */
+  shine(mat: string, el: number, width: number): void {
+    const m = this.mesh(mat);
+    const t0 = m.triCount;
+    const n = 48;
+    const L: number[] = [], R: number[] = [];
+    for (let i = 0; i <= n; i++) {
+      const az = lerp(-2.7, 2.7, i / n) + Math.PI;
+      const zig = i % 2 ? 1 : 0.35;
+      const w = width * zig * Math.sin((Math.PI * i) / n) ** 0.5;
+      const p1 = this.scalp(az, el + w, 1.012);
+      const p2 = this.scalp(az, el - w * 0.6, 1.012);
+      L.push(m.vert(p1, this.weights(p1[1])));
+      R.push(m.vert(p2, this.weights(p2[1])));
+    }
+    for (let i = 0; i < n; i++) {
+      m.tri(L[i], R[i], R[i + 1]);
+      m.tri(L[i], R[i + 1], L[i + 1]);
+    }
+    m.orientOutward(t0, m.triCount, this.hc);
   }
 
   mesh(mat: string): MeshData {
@@ -204,7 +256,7 @@ class HairBuilder {
   }
 
   /** 둥근 덩어리 (똥머리, 땋은 머리 마디) */
-  blob(c: Vec3, r: Vec3, axis: Vec3 = [0, 1, 0], mat = 'hair'): void {
+  blob(c: Vec3, r: Vec3, axis: Vec3 = [0, 1, 0], mat = 'hair', w?: Weights): void {
     const m = this.mesh(mat);
     const up = norm(axis);
     const side = norm(Math.abs(up[1]) < 0.9 ? cross(up, [0, 1, 0]) : cross(up, [1, 0, 0]));
@@ -215,7 +267,7 @@ class HairBuilder {
         const ph = u * Math.PI * 2, th = -Math.PI / 2 + Math.PI * v;
         return add(c, add(mul(side, r[0] * Math.cos(th) * Math.sin(ph)), add(mul(up, r[1] * Math.sin(th)), mul(fwd, r[2] * Math.cos(th) * Math.cos(ph)))));
       },
-      12, 8, () => this.weights(c[1]),
+      12, 8, () => w ?? this.weights(c[1]),
     );
   }
 
@@ -257,7 +309,7 @@ export interface HairResult {
   materials: Record<string, MaterialDef>;
 }
 
-export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
+export function buildHair(sk: Skeleton, h: HairSpec, rig: Rig | null = null): HairResult {
   const d = sk.d;
   const vol = clamp(h.volume, 0, 1);
   const hb = new HairBuilder(sk, vol);
@@ -347,17 +399,36 @@ export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
           stiff: 0.2,
           spiral: h.side === 'curl' ? [rx * 0.12, 2.2] : undefined,
           cling: 0.02,
-        });
+        }, h.side === 'short' && h.back !== 'hime' ? undefined : `side${side > 0 ? 'L' : 'R'}`);
       }
     }
   }
 
   // ---------- 뒷머리 ----------
-  const backClumps = (opts: (az: number, i: number) => Partial<Clump>, n: number, span = 2.1) => {
+  const backClumps = (opts: (az: number, i: number) => Partial<Clump>, n: number, span = 2.1, inner = false) => {
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1);
       const az = Math.PI + (t - 0.5) * span * 2; // 뒤쪽을 중심으로 양옆까지
       const back = Math.cos(az - Math.PI);
+      const bin = Math.min(4, Math.floor(t * 5));
+      if (inner && i % 2 === 0) {
+        // 안쪽 층: 조금 짧고 어두운 머리카락으로 깊이를 준다
+        const o = opts(az, i);
+        hb.clump({
+          az: az + 0.08,
+          el: 0.2 + 0.25 * back,
+          flow: norm([Math.sin(az) * 0.4, -1, Math.cos(az) * 0.4]),
+          length: H * 4,
+          width: W(0.42),
+          thick: T(0.07),
+          stiff: 0.15,
+          ...o,
+          endY: o.endY !== undefined ? o.endY + H * 0.12 : undefined,
+          rootPos: hb.scalp(az + 0.08, 0.15 + 0.25 * back, 0.94),
+          material: 'hairIn',
+          sharp: 0.9,
+        }, `back${bin}`);
+      }
       hb.clump({
         az,
         el: 0.35 + 0.25 * back,
@@ -367,7 +438,7 @@ export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
         thick: T(0.08),
         stiff: 0.15,
         ...opts(az, i),
-      });
+      }, `back${bin}`);
     }
   };
   switch (h.back) {
@@ -378,15 +449,15 @@ export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
       backClumps((az, i) => ({ endY: d.chinY + H * lerp(0.05, -0.15, h.length) - (i % 3) * 0.015, width: W(0.38), thick: T(0.1), stiff: 0.42, flow: norm([Math.sin(az) * 0.5, -0.8, Math.cos(az) * 0.6]) }), 10, 1.9);
       break;
     case 'bob':
-      backClumps((_az, i) => ({ endY: lerp(d.chinY - 0.01, d.shoulderY + 0.01, h.length) - (i % 2) * 0.008, curlIn: 0.5, sharp: 0.5 }), 13, 1.85);
+      backClumps((_az, i) => ({ endY: lerp(d.chinY - 0.01, d.shoulderY + 0.01, h.length) - (i % 2) * 0.008, curlIn: 0.5, sharp: 0.5 }), 13, 1.85, true);
       break;
     case 'wavy':
-      backClumps((_az, i) => ({ endY: longEnd - (i % 3) * 0.02, wave: [rx * 0.1, 2 + (i % 2) * 0.5], sharp: 0.9 }), hasTailUp ? 0 : 17, 1.85);
+      backClumps((_az, i) => ({ endY: longEnd - (i % 3) * 0.02, wave: [rx * 0.1, 2 + (i % 2) * 0.5], sharp: 0.9 }), hasTailUp ? 0 : 17, 1.85, true);
       break;
     case 'hime':
     case 'straight':
     default:
-      backClumps((_az, i) => ({ endY: longEnd - (i % 3) * 0.015, sharp: h.back === 'hime' ? 0 : 0.85 }), hasTailUp ? 0 : 17, 1.85);
+      backClumps((_az, i) => ({ endY: longEnd - (i % 3) * 0.015, sharp: h.back === 'hime' ? 0 : 0.85 }), hasTailUp ? 0 : 17, 1.85, true);
       break;
   }
   // 묶은 머리가 있으면 긴 뒷머리 대신 뒷목까지 짧게 덮는다
@@ -398,8 +469,10 @@ export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
   const tl = clamp(h.tailLength, 0, 1);
   const tailLen = lerp(H * 1.2, H * 4.2, tl);
   const tie = 'tie';
+  let tailNo = 0;
   const tail = (anchor: Vec3, outDir: Vec3, n = 7, spread = 0.5, width = 0.32) => {
     const nOut = norm(outDir);
+    const group = `tail${tailNo++}`;
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2;
       const side = norm(cross(nOut, [0, 1, 0]));
@@ -415,7 +488,7 @@ export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
         stiff: 0.55,
         sharp: 0.9,
         cling: 0.03,
-      });
+      }, group);
     }
     hb.tie(anchor, nOut, rx * 0.11, rx * 0.035, tie);
   };
@@ -451,14 +524,31 @@ export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
       const start = hb.scalp(Math.PI, -0.2, 1.0);
       const steps = Math.round(lerp(5, 14, tl));
       let p = start;
+      const lobes: { p: Vec3; r: number; s: number }[] = [];
       for (let i = 0; i < steps; i++) {
         const s = i % 2 ? 1 : -1;
         const r = rx * 0.15 * (1 - i / (steps * 1.6));
         p = hb.collide(add(p, [s * r * 0.25, -r * 1.25, -0.004]));
-        hb.blob(p, [r * 1.05, r * 0.9, r * 0.75], [s * 0.4, 1, 0]);
+        lobes.push({ p, r, s });
       }
-      hb.tie(add(p, [0, -rx * 0.12, 0]), [0, 1, 0], rx * 0.08, rx * 0.03, tie);
-      hb.clump({ az: 0, el: 0, rootPos: add(p, [0, -rx * 0.12, 0]), flow: [0, -1, 0], length: rx * 0.6, width: W(0.25), thick: T(0.1), stiff: 0.2 });
+      const end = add(p, [0, -rx * 0.7, 0]);
+      const bpath = [start, ...lobes.map((l) => l.p), end];
+      const wf = rig && pathLength(bpath) > 0.1 ? rig.chain('hair_braid', 'head', bpath, { stiffness: 1.8, gravity: 0.3, drag: 0.6, hitRadius: 0.03, colliderGroups: ['head', 'body'] }) : null;
+      const total = pathLength(bpath);
+      let acc = 0;
+      lobes.forEach((l, i) => {
+        acc += Math.hypot(...sub(l.p, i ? lobes[i - 1].p : start));
+        hb.blob(l.p, [l.r * 1.05, l.r * 0.9, l.r * 0.75], [l.s * 0.4, 1, 0], 'hair', wf ? wf(acc / total) : undefined);
+      });
+      const tp = add(p, [0, -rx * 0.12, 0]);
+      if (!wf) {
+        hb.tie(tp, [0, 1, 0], rx * 0.08, rx * 0.03, tie);
+        hb.clump({ az: 0, el: 0, rootPos: tp, flow: [0, -1, 0], length: rx * 0.6, width: W(0.25), thick: T(0.1), stiff: 0.2 });
+      } else {
+        const wEnd = wf((total - rx * 0.6) / total);
+        hb.blob(tp, [rx * 0.09, rx * 0.04, rx * 0.09], [0, 1, 0], tie, wEnd);
+        hb.blob(add(tp, [0, -rx * 0.28, 0]), [rx * 0.1, rx * 0.26, rx * 0.07], [0, 1, 0], 'hair', wf(0.97));
+      }
       break;
     }
     default:
@@ -474,12 +564,27 @@ export function buildHair(sk: Skeleton, h: HairSpec): HairResult {
     ahoge(-0.2);
   }
 
-  const meshes = [hb.m, ...hb.extra.values()];
+  // 천사링: 정수리 근처 밝은 띠
+  hb.shine('hairHi', 0.78, 0.07);
+
+  hb.flush(rig, (g) =>
+    g.startsWith('tail')
+      ? { stiffness: 1.2, gravity: 0.3, drag: 0.45, hitRadius: 0.035, colliderGroups: ['head', 'body'] }
+      : g.startsWith('side')
+        ? { stiffness: 1.8, gravity: 0.2, drag: 0.5, hitRadius: 0.02, colliderGroups: ['head', 'body'] }
+        : { stiffness: 1.6, gravity: 0.25, drag: 0.5, hitRadius: 0.03, colliderGroups: ['head', 'body'] },
+  );
+
+  const meshes = [hb.m, ...hb.extra.values()].filter((m) => m.triCount);
   for (const m of meshes) m.computeNormals();
+  // 애니풍 머리 그늘: 어둡고 조금 푸른/보라 쪽으로
+  const shade = mix(darken(h.color, 0.32), '#4a3a8a', 0.18);
   return {
     meshes,
     materials: {
-      hair: { color: h.color, outline: 0.0018 },
+      hair: { color: h.color, shade, outline: 0.0018, outlineColor: darken(h.color, 0.6) },
+      hairIn: { color: darken(h.color, 0.22), shade: darken(shade, 0.2), outline: 0.0012, outlineColor: darken(h.color, 0.65) },
+      hairHi: { color: lighten(h.color, 0.38), flat: true, outline: 0 },
       tie: { color: h.tieColor, outline: 0.0012 },
     },
   };

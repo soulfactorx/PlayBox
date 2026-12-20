@@ -29,7 +29,7 @@ describe('캐릭터 공방', () => {
       for (let i = 0; i < m.count; i++) {
         const w = m.weights.slice(i * 4, i * 4 + 4);
         expect(Math.abs(w.reduce((a, b) => a + b, 0) - 1)).toBeLessThan(1e-4);
-        for (const j of m.joints.slice(i * 4, i * 4 + 4)) expect(j).toBeLessThan(BONE_NAMES.length);
+        for (const j of m.joints.slice(i * 4, i * 4 + 4)) expect(j).toBeLessThan(BONE_NAMES.length + model.rig.extra.length);
       }
       for (const v of m.pos) expect(Number.isFinite(v)).toBe(true);
     }

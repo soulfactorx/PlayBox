@@ -32,6 +32,32 @@ export interface FaceSpec {
   mouth: MouthStyle;
   /** 볼 홍조 */
   blush: boolean;
+  /** 턱 너비 (0 좁게 ~ 1 넓게) */
+  jaw: number;
+  /** 턱 끝 (0 둥글게 ~ 1 뾰족하게) */
+  chin: number;
+  /** 볼살 (0~1) */
+  cheek: number;
+  /** 얼굴 아래쪽 길이 (0 짧게 ~ 1 길게) */
+  faceLength: number;
+  /** 눈꼬리 (-1 처짐 ~ 1 올라감) */
+  eyeTilt: number;
+  /** 눈 세로 크기 (0 가늘게 ~ 1 동그랗게) */
+  eyeRound: number;
+  /** 눈동자 크기 배율 (0.8~1.25) */
+  irisSize: number;
+  /** 속눈썹 진하기 (0.5~1.6) */
+  lashes: number;
+  /** 눈썹 높이 (-1~1) */
+  browHeight: number;
+  /** 눈썹 두께 배율 (0.6~1.8) */
+  browThick: number;
+  /** 입 크기 배율 (0.6~1.5) */
+  mouthSize: number;
+  /** 입 높이 (-1~1) */
+  mouthHeight: number;
+  /** 코 크기 (0 없음 ~ 1.5) */
+  nose: number;
 }
 
 export type EyeStyle = 'round' | 'sharp' | 'droopy' | 'cat' | 'sleepy';
@@ -134,6 +160,19 @@ export function defaultSpec(): AvatarSpec {
       brow: 'soft',
       mouth: 'smile',
       blush: true,
+      jaw: 0.45,
+      chin: 0.6,
+      cheek: 0.35,
+      faceLength: 0.45,
+      eyeTilt: 0,
+      eyeRound: 0.5,
+      irisSize: 1,
+      lashes: 1,
+      browHeight: 0,
+      browThick: 1,
+      mouthSize: 1,
+      mouthHeight: 0,
+      nose: 1,
     },
     hair: {
       bangs: 'straight',

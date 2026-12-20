@@ -300,9 +300,18 @@ function renderPanel(): void {
       break;
     }
     case 'face': {
-      let s = section(P, '눈 모양');
+      let s = section(P, '얼굴형');
+      sl(s, '턱 너비', 0, 1, () => f.jaw, (x, v) => (x.face.jaw = v), { ends: ['갸름하게', '넓게'], format: pct });
+      sl(s, '턱 끝', 0, 1, () => f.chin, (x, v) => (x.face.chin = v), { ends: ['둥글게', '뾰족하게'], format: pct });
+      sl(s, '볼살', 0, 1, () => f.cheek, (x, v) => (x.face.cheek = v), { format: pct });
+      sl(s, '얼굴 길이', 0, 1, () => f.faceLength, (x, v) => (x.face.faceLength = v), { ends: ['짧게', '길게'], format: pct });
+      s = section(P, '눈 모양');
       chips(s, O.EYES, f.eyeStyle, (v) => commit((x) => (x.face.eyeStyle = v)));
       sl(s, '눈 크기', 0.7, 1.4, () => f.eyeSize, (x, v) => (x.face.eyeSize = v), { format: pct });
+      sl(s, '눈 세로', 0, 1, () => f.eyeRound, (x, v) => (x.face.eyeRound = v), { ends: ['가늘게', '동그랗게'], format: pct });
+      sl(s, '눈꼬리', -1, 1, () => f.eyeTilt, (x, v) => (x.face.eyeTilt = v), { ends: ['처지게', '올라가게'], format: (v) => v.toFixed(1) });
+      sl(s, '눈동자 크기', 0.8, 1.25, () => f.irisSize, (x, v) => (x.face.irisSize = v), { format: pct });
+      sl(s, '속눈썹', 0.5, 1.6, () => f.lashes, (x, v) => (x.face.lashes = v), { ends: ['연하게', '진하게'], format: pct });
       sl(s, '눈 사이', 0.85, 1.15, () => f.eyeGap, (x, v) => (x.face.eyeGap = v), { ends: ['가깝게', '멀게'], format: pct });
       sl(s, '눈 높이', -1, 1, () => f.eyeHeight, (x, v) => (x.face.eyeHeight = v), { ends: ['아래', '위'], format: (v) => v.toFixed(1) });
       s = section(P, '눈동자 색');
@@ -311,8 +320,15 @@ function renderPanel(): void {
       if (f.iris2) swatches(s, O.EYE_COLORS, f.iris2, (c) => commit((x) => (x.face.iris2 = c)), '오른쪽 눈');
       s = section(P, '눈썹');
       chips(s, O.BROWS, f.brow, (v) => commit((x) => (x.face.brow = v)));
-      s = section(P, '입');
+      sl(s, '눈썹 높이', -1, 1, () => f.browHeight, (x, v) => (x.face.browHeight = v), { ends: ['아래', '위'], format: (v) => v.toFixed(1) });
+      sl(s, '눈썹 두께', 0.6, 1.8, () => f.browThick, (x, v) => (x.face.browThick = v), { format: pct });
+      s = section(P, '코와 입');
+      sl(s, '코', 0, 1.5, () => f.nose, (x, v) => (x.face.nose = v), { ends: ['없음', '또렷하게'], format: pct });
       chips(s, O.MOUTHS, f.mouth, (v) => commit((x) => (x.face.mouth = v)));
+      sl(s, '입 크기', 0.6, 1.5, () => f.mouthSize, (x, v) => (x.face.mouthSize = v), { format: pct });
+      sl(s, '입 높이', -1, 1, () => f.mouthHeight, (x, v) => (x.face.mouthHeight = v), { ends: ['아래', '위'], format: (v) => v.toFixed(1) });
+      s = section(P, '표정 미리보기', '게임에서도 쓸 수 있게 파일에 들어가요');
+      chips(s, [['none', '기본'], ['happy', '웃음'], ['angry', '화남'], ['sad', '슬픔'], ['surprised', '놀람']] as [string, string][], preview.expression, (v) => preview.setExpression(v));
       s = section(P, '볼');
       toggle(s, '볼 홍조', f.blush, (on) => commit((x) => (x.face.blush = on)));
       break;

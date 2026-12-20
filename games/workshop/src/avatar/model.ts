@@ -6,6 +6,8 @@ import { buildHair } from './hair';
 import { buildOutfit } from './outfit';
 import type { MeshData } from './geom';
 import { mix, type MaterialDef } from './materials';
+import { addBodyColliders, Rig } from './rig';
+import { profile, torsoDims } from './body';
 import type { AvatarSpec } from './spec';
 
 export interface AvatarModel {
@@ -14,10 +16,14 @@ export interface AvatarModel {
   /** 재질마다 하나로 합친 메시 */
   meshes: MeshData[];
   materials: Record<string, MaterialDef>;
+  /** 흔들리는 뼈와 충돌 구 */
+  rig: Rig;
 }
 
 export function buildAvatar(spec: AvatarSpec): AvatarModel {
-  const sk = buildSkeleton(spec.body);
+  const sk = buildSkeleton(spec.body, spec.face);
+  const rig = new Rig(sk);
+  addBodyColliders(rig, torsoDims(sk), profile);
   const parts: MeshData[] = [];
   const materials: Record<string, MaterialDef> = {
     skin: { color: spec.body.skin, shade: mix(spec.body.skin, '#d98a8a', 0.35), outline: 0.0016, outlineColor: mix(spec.body.skin, '#5a2a2a', 0.6) },
@@ -28,10 +34,10 @@ export function buildAvatar(spec: AvatarSpec): AvatarModel {
   const face = buildFace(sk, spec.face, spec.body.skin, spec.hair.color);
   parts.push(...face.meshes);
   Object.assign(materials, face.materials);
-  const hair = buildHair(sk, spec.hair);
+  const hair = buildHair(sk, spec.hair, rig);
   parts.push(...hair.meshes);
   Object.assign(materials, hair.materials);
-  const outfit = buildOutfit(sk, spec);
+  const outfit = buildOutfit(sk, spec, rig);
   parts.push(...outfit.meshes);
   Object.assign(materials, outfit.materials);
 
@@ -43,7 +49,7 @@ export function buildAvatar(spec: AvatarSpec): AvatarModel {
     if (m) m.append(p);
     else merged.set(p.material, p);
   }
-  return { spec, skeleton: sk, meshes: [...merged.values()], materials };
+  return { spec, skeleton: sk, meshes: [...merged.values()], materials, rig };
 }
 
 export function triangleCount(m: AvatarModel): number {

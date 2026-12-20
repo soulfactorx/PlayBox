@@ -186,7 +186,15 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
     return key;
   };
 
-  const shape = EYES[f.eyeStyle] ?? EYES.round;
+  const base = EYES[f.eyeStyle] ?? EYES.round;
+  const round = lerp(0.82, 1.18, clamp(f.eyeRound ?? 0.5, 0, 1));
+  const shape: EyeShape = {
+    top: base.top * round,
+    bottom: base.bottom * round,
+    tilt: base.tilt + clamp(f.eyeTilt ?? 0, -1, 1) * 0.18,
+    iris: base.iris * clamp(f.irisSize ?? 1, 0.75, 1.3),
+    lash: base.lash * clamp(f.lashes ?? 1, 0.4, 1.8),
+  };
   const { W, ex, ey } = eyeLayout(sk, f);
   const lashCol = mix(darken(hairColor, 0.55), '#1b1420', 0.6);
 
@@ -230,8 +238,24 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
       blink: squash(k),
       [side === 1 ? 'blinkLeft' : 'blinkRight']: squash(k),
     });
-    const m0 = blinkMorph(0.04);
-    const mLash = blinkMorph(0.5);
+    // 표정: 웃음(^^), 놀람(눈 크게), 화남(위 눈꺼풀 내려옴), 슬픔(눈꼬리 처짐)
+    const happyY = (u: number) => ey - shape.bottom * W * 0.15 + shape.tilt * u * W + 0.3 * W * (1 - u * u);
+    const ecx = cx, ecy = ey;
+    const expr = (k: number, kHappy: number): Morphs => ({
+      ...blinkMorph(k),
+      happy: (x, y) => {
+        const yc = happyY(localU(x));
+        return [x, yc + (y - yc) * kHappy];
+      },
+      surprised: (x, y) => [ecx + (x - ecx) * 1.1, ecy + (y - ecy) * 1.14],
+      angry: (x, y) => [x, y > ecy ? ecy + (y - ecy) * 0.7 - (localU(x) < 0 ? 0.08 * W : 0) : y],
+      sad: (x, y) => {
+        const u = localU(x);
+        return [x, ecy + (y - ecy) * 0.85 - Math.max(0, u) * 0.12 * W];
+      },
+    });
+    const m0 = expr(0.04, 0.04);
+    const mLash = expr(0.5, 0.5);
 
     fb.poly(sclera, scl, 0, m0);
     const irisR = shape.iris;
@@ -244,8 +268,10 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
     fb.poly(pupil, clipConvex(iris(0.34, 0.42, 0, 0.02), scl), 4, m0);
     // 반짝임
     const hl = (u: number, v: number, r: number) => ccw(ellipse(u, v, r, r * 1.1, 12).map(([a, b]) => toF(a, b)));
-    fb.poly(hi, clipConvex(hl(icx - irisR * 0.38, irisR * 0.42, irisR * 0.28), scl), 5, blinkMorph(0.02));
-    fb.poly(hi, clipConvex(hl(icx + irisR * 0.36, -irisR * 0.48, irisR * 0.12), scl), 5, blinkMorph(0.02));
+    // 눈동자 윗부분 그늘 (속눈썹 그림자)
+    fb.poly(irisDark, clipConvex(iris(1.02, 0.42, 0, irisR * 0.78), scl), 4, m0);
+    fb.poly(hi, clipConvex(hl(icx - irisR * 0.38, irisR * 0.42, irisR * 0.28), scl), 5, expr(0.02, 0.02));
+    fb.poly(hi, clipConvex(hl(icx + irisR * 0.36, -irisR * 0.48, irisR * 0.12), scl), 5, expr(0.02, 0.02));
     // 위 속눈썹: 흰자 위쪽 선을 따라, 바깥으로 갈수록 두껍고 끝은 살짝 튀어나온다
     const top: P2[] = [];
     const M = 16;
@@ -263,10 +289,17 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
       const a = -0.15 - (i / 6) * 0.9;
       bot.push(toF(Math.cos(a) * 1.0, Math.sin(a) * shape.bottom * 1.02 - 0.02));
     }
-    fb.strip(lash, bot, (t) => W * 0.06 * (1 - t * 0.6), 6, blinkMorph(0.3));
+    fb.strip(lash, bot, (t) => W * 0.06 * (1 - t * 0.6), 6, expr(0.3, 0.3));
+    // 쌍꺼풀 선
+    const crease: P2[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * (0.85 - (i / 10) * 0.62);
+      crease.push(toF(Math.cos(a) * 0.92, Math.sin(a) * shape.top * 1.18 + 0.22));
+    }
+    fb.strip(lash, crease, (t) => W * 0.035 * Math.sin(Math.PI * t), 1, expr(0.6, 0.6));
     // 눈썹
     const bl = clamp(f.brow === 'thick' ? 1.6 : 1, 0.5, 2);
-    const by = ey + W * (shape.top + 0.75);
+    const by = ey + W * (shape.top + 0.75 + clamp(f.browHeight ?? 0, -1, 1) * 0.35);
     const bShape: Record<FaceSpec['brow'], { inner: number; outer: number; arch: number }> = {
       soft: { inner: 0, outer: -0.05, arch: 0.18 },
       straight: { inner: 0.02, outer: 0, arch: 0.04 },
@@ -282,7 +315,18 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
       const v = lerp(bs.inner, bs.outer, t) + bs.arch * Math.sin(Math.PI * t);
       bpts.push([cx + side * u * W, by + v * W]);
     }
-    fb.strip(brow, bpts, (t) => W * 0.11 * bl * (1 - 0.6 * t), 0);
+    const bmid = cx;
+    fb.strip(brow, bpts, (t) => W * 0.11 * bl * clamp(f.browThick ?? 1, 0.5, 2) * (1 - 0.6 * t), 0, {
+      angry: (x, y) => {
+        const u = ((x - bmid) * side) / W;
+        return [x, y - (0.25 - 0.18 * u) * W * 0.6];
+      },
+      sad: (x, y) => {
+        const u = ((x - bmid) * side) / W;
+        return [x, y + (0.2 - 0.2 * u) * W * 0.6];
+      },
+      surprised: (x, y) => [x, y + W * 0.22],
+    });
     // 볼 홍조: 짧은 빗금 세 개
     if (f.blush) {
       for (let k = 0; k < 3; k++) {
@@ -294,12 +338,18 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
   }
 
   // 코: 작은 그림자 점
-  const ny = ey - W * 1.25 - ry * 0.05;
-  fb.poly(nose, ccw(ellipse(0, ny, W * 0.09, W * 0.06, 8)), 0);
+  const ny = d.headC[1] - ry * 0.42 * d.lowerY;
+  if (d.nose > 0.05) fb.poly(nose, ccw(ellipse(W * 0.04, ny - W * 0.05, W * 0.09 * d.nose, W * 0.05 * d.nose, 8)), 0);
 
   // 입
-  const my = hc[1] - ry * lerp(0.6, 0.56, d.slim);
-  const mw = W * 0.55;
+  const my = hc[1] - ry * lerp(0.6, 0.56, d.slim) * d.lowerY + clamp(f.mouthHeight ?? 0, -1, 1) * W * 0.35;
+  const mw = W * 0.55 * clamp(f.mouthSize ?? 1, 0.5, 1.6);
+  const mouthMorph: Morphs = {
+    happy: (x, y) => [x * 1.15, my - (my - y) * 1.6 - W * 0.02],
+    surprised: (x, y) => [x * 0.75, my + (y - my) * 1.8],
+    sad: (x, y) => [x, my + (my - y) * 0.6 - W * 0.03 + (Math.abs(x) / mw) * W * -0.06],
+    angry: (x, y) => [x * 0.85, my + (y - my) * 0.3 + (Math.abs(x) / mw) * W * -0.05],
+  };
   const curve = (w: number, depth: number, n = 10): P2[] =>
     Array.from({ length: n + 1 }, (_, i) => {
       const t = i / n;
@@ -308,10 +358,10 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
     });
   switch (f.mouth) {
     case 'smile':
-      fb.strip(mouthLine, curve(mw, W * 0.18), (t) => W * 0.06 * (0.5 + 0.5 * Math.sin(Math.PI * t)), 1);
+      fb.strip(mouthLine, curve(mw, W * 0.18), (t) => W * 0.06 * (0.5 + 0.5 * Math.sin(Math.PI * t)), 1, mouthMorph);
       break;
     case 'small':
-      fb.poly(mouthIn, ccw(ellipse(0, my, W * 0.13, W * 0.08, 12)), 1);
+      fb.poly(mouthIn, ccw(ellipse(0, my, mw * 0.24, W * 0.08, 12)), 1, mouthMorph);
       break;
     case 'open': {
       const pts: P2[] = [];
@@ -319,8 +369,8 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
         const a = Math.PI + (i / 12) * Math.PI; // 아래 반원
         pts.push([Math.cos(a) * mw * 0.65, my + 0.02 * W + Math.sin(a) * W * 0.42]);
       }
-      fb.poly(mouthIn, ccw(pts), 1);
-      fb.strip(mouthLine, [[-mw * 0.68, my + 0.02 * W], [mw * 0.68, my + 0.02 * W]], () => W * 0.05, 2);
+      fb.poly(mouthIn, ccw(pts), 1, mouthMorph);
+      fb.strip(mouthLine, [[-mw * 0.68, my + 0.02 * W], [mw * 0.68, my + 0.02 * W]], () => W * 0.05, 2, mouthMorph);
       break;
     }
     case 'cat': {
@@ -330,11 +380,11 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
         const x = lerp(-mw, mw, t);
         pts.push([x, my - W * 0.13 * Math.abs(Math.sin(Math.PI * 2 * t))]);
       }
-      fb.strip(mouthLine, pts, () => W * 0.055, 1);
+      fb.strip(mouthLine, pts, () => W * 0.055, 1, mouthMorph);
       break;
     }
     default:
-      fb.strip(mouthLine, [[-mw * 0.6, my], [mw * 0.6, my]], () => W * 0.05, 1);
+      fb.strip(mouthLine, [[-mw * 0.6, my], [mw * 0.6, my]], () => W * 0.05, 1, mouthMorph);
   }
 
   const meshes = [...fb.meshes.values()];

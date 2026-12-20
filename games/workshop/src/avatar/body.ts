@@ -233,22 +233,38 @@ function handMesh(m: MeshData, sk: Skeleton, side: 1 | -1): void {
   const hd = sk.pos[`${s}Hand`];
   const w: Weights = [[bi(`${s}Hand`), 1]];
   const L = d.fingerX - Math.abs(hd[0]);
+  const r = d.armR[3];
+  // 손바닥: 손목에서 손가락 뿌리까지 (손등 위, 손바닥 아래, 너비는 앞뒤 Z)
+  const palmLen = L * 0.5;
   const path: Vec3[] = [];
-  const n = 8;
-  for (let i = 0; i <= n; i++) path.push([hd[0] + side * L * (i / n) * 0.98, hd[1] - 0.004 * (i / n), hd[2]]);
+  const n = 6;
+  for (let i = 0; i <= n; i++) path.push([hd[0] + side * palmLen * (i / n), hd[1] - 0.003 * (i / n), hd[2]]);
   const fr = frames(path, Y);
-  const rings: Ring[] = path.map((c, i) => {
+  const palmW = (t: number) => r * lerp(1.1, 1.65, smooth(0, 0.6, t));
+  sweep(m, path.map((c, i) => {
     const t = i / n;
-    const width = d.armR[3] * lerp(1.15, 1.75, smooth(0, 0.45, t)) * lerp(1, 0.6, smooth(0.6, 1, t));
-    const thick = d.armR[3] * lerp(0.85, 0.55, t);
-    return { c, a: fr[i].a, b: fr[i].b, r1: width, r2: thick, w };
-  });
-  sweep(m, rings, { segs: 10, capStart: true, capEnd: true, capBulge: 0.8 });
-  // 엄지: 앞(+Z)쪽으로
-  const base: Vec3 = [hd[0] + side * L * 0.22, hd[1] - 0.004, hd[2] + d.armR[3] * 0.9];
-  const tp: Vec3[] = [base, [base[0] + side * L * 0.15, base[1] - 0.004, base[2] + L * 0.18], [base[0] + side * L * 0.28, base[1] - 0.006, base[2] + L * 0.27]];
+    return { c, a: fr[i].a, b: fr[i].b, r1: palmW(t), r2: r * lerp(0.8, 0.55, t), w };
+  }), { segs: 10, capStart: true, capEnd: true, capBulge: 0.5 });
+  // 손가락 네 개: 검지(앞) ~ 새끼(뒤), 살짝 아래로 굽힘
+  const knuckleX = hd[0] + side * palmLen * 0.95;
+  const lens = [0.46, 0.5, 0.47, 0.38];
+  for (let k = 0; k < 4; k++) {
+    const zOff = lerp(1, -1, k / 3) * palmW(1) * 0.72;
+    const fl = L * lens[k];
+    const fr0 = r * lerp(0.3, 0.25, k / 3);
+    const pts: Vec3[] = [];
+    for (let i = 0; i <= 4; i++) {
+      const t = i / 4;
+      pts.push([knuckleX + side * fl * t, hd[1] - 0.004 - fl * 0.22 * t * t, hd[2] + zOff * (1 - 0.15 * t)]);
+    }
+    const f2 = frames(pts, Y);
+    sweep(m, pts.map((c, i) => ({ c, a: f2[i].a, b: f2[i].b, r1: fr0 * lerp(1, 0.82, i / 4), r2: fr0 * lerp(0.9, 0.75, i / 4), w })), { segs: 7, capStart: true, capEnd: true, capBulge: 0.9 });
+  }
+  // 엄지: 앞(+Z)쪽 손바닥 옆에서
+  const base: Vec3 = [hd[0] + side * L * 0.12, hd[1] - 0.006, hd[2] + palmW(0.3) * 0.75];
+  const tp: Vec3[] = [base, [base[0] + side * L * 0.14, base[1] - 0.008, base[2] + L * 0.15], [base[0] + side * L * 0.28, base[1] - 0.012, base[2] + L * 0.22]];
   const tf = frames(tp, Y);
-  sweep(m, tp.map((c, i) => ({ c, a: tf[i].a, b: tf[i].b, r1: d.armR[3] * lerp(0.55, 0.38, i / 2), r2: d.armR[3] * lerp(0.55, 0.38, i / 2), w })), { segs: 8, capStart: true, capEnd: true, capBulge: 0.9 });
+  sweep(m, tp.map((c, i) => ({ c, a: tf[i].a, b: tf[i].b, r1: r * lerp(0.42, 0.3, i / 2), r2: r * lerp(0.42, 0.3, i / 2), w })), { segs: 8, capStart: true, capEnd: true, capBulge: 0.9 });
 }
 
 // ---------- 머리 ----------
@@ -259,20 +275,35 @@ export function headPoint(sk: Skeleton, u: number, v: number): Vec3 {
   const ph = u * Math.PI * 2;
   const th = -Math.PI / 2 + Math.PI * v;
   let x = rx * Math.cos(th) * Math.sin(ph);
-  const y = ry * Math.sin(th);
+  let y = ry * Math.sin(th);
   let z = rz * Math.cos(th) * Math.cos(ph);
   const cf = Math.cos(ph);
+  const front = Math.max(0, cf);
   if (y < 0) {
     const s = -Math.sin(th);
-    // 아래로 갈수록 좁아져 뾰족한 턱
-    x *= 1 - lerp(0.52, 0.42, d.masc) * Math.pow(s, 1.35);
+    // 아래로 갈수록 좁아져 턱이 된다. 턱 너비·턱 끝 모양·볼살을 반영
+    const taper = lerp(0.62, 0.36, d.jaw) - 0.08 * d.masc;
+    const ex = lerp(2.1, 1.05, d.chin);
+    x *= 1 - taper * Math.pow(s, ex);
+    x *= 1 + d.cheek * 0.1 * Math.exp(-(((s - 0.38) / 0.22) ** 2)) * (0.3 + 0.7 * front);
     if (cf > 0) z *= 1 - 0.18 * s * s;
     else z *= 1 - 0.6 * Math.pow(s, 0.9);
     z += rz * 0.42 * s * s * Math.max(0, 0.4 + 0.6 * cf);
-  } else if (cf < 0) {
-    z *= 1.04; // 뒤통수는 조금 더 둥글게
+    y *= d.lowerY;
+    // 둥근 턱은 끝을 조금 평평하게
+    if (d.chin < 0.5) y = Math.max(y, -ry * d.lowerY * lerp(0.94, 1, d.chin * 2));
+  } else {
+    if (cf < 0) z *= 1.04; // 뒤통수는 조금 더 둥글게
+    // 이마는 둥글게 앞으로
+    z *= 1 + 0.03 * front * Math.sin(th);
   }
   if (cf > 0) z *= 1 - 0.08 * Math.pow(cf, 4); // 얼굴 앞은 조금 평평하게
+  // 작은 콧날
+  if (cf > 0.5 && d.nose > 0) {
+    const ny = -ry * 0.42;
+    const b = Math.exp(-((x / (rx * 0.07)) ** 2) - ((y - ny) / (ry * 0.16)) ** 2);
+    z += rz * 0.045 * d.nose * b * front;
+  }
   return [d.headC[0] + x, d.headC[1] + y, d.headC[2] + z];
 }
 
@@ -335,11 +366,11 @@ export class FaceSurface {
 export function buildBody(sk: Skeleton): MeshData {
   const d = sk.d;
   const m = new MeshData('body', 'skin');
-  sweep(m, torsoRings(sk), { segs: 24, capStart: true, capEnd: true, capBulge: 0.3 });
+  sweep(m, torsoRings(sk, { n: 28 }), { segs: 28, capStart: true, capEnd: true, capBulge: 0.3 });
   for (const side of [1, -1] as const) {
-    sweep(m, legRings(sk, side), { segs: 16, capStart: true, capEnd: true, capBulge: 0.3 });
+    sweep(m, legRings(sk, side, undefined, undefined, 22), { segs: 18, capStart: true, capEnd: true, capBulge: 0.3 });
     sweep(m, footRings(sk, side), { segs: 14, capStart: true, capEnd: true, capBulge: 0.8 });
-    sweep(m, armRings(sk, side), { segs: 14, capStart: true, capEnd: true, capBulge: 0.3 });
+    sweep(m, armRings(sk, side, undefined, undefined, 20), { segs: 16, capStart: true, capEnd: true, capBulge: 0.3 });
     handMesh(m, sk, side);
   }
   // 목
@@ -357,7 +388,7 @@ export function buildBody(sk: Skeleton): MeshData {
     { segs: 14, capStart: true, capEnd: true },
   );
   // 머리
-  latLong(m, (u, v) => headPoint(sk, u, v), 32, 22, () => [[bi('head'), 1]]);
+  latLong(m, (u, v) => headPoint(sk, u, v), 44, 30, () => [[bi('head'), 1]]);
   // 귀
   for (const side of [1, -1]) {
     const c: Vec3 = [side * d.headR[0] * 0.93, d.headC[1] - d.headR[1] * 0.12, d.headC[2] - d.headR[2] * 0.05];

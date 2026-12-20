@@ -32,7 +32,7 @@ it('공방 캐릭터 그림 찍기', async () => {
   const names = (process.env.VARIANTS ?? Object.keys(VARIANTS).join(',')).split(',');
   const motions = await new GLTFLoader().parseAsync(ab('games/first-game/public/assets/motions/locomotion.glb'), '');
   const cell = 280;
-  const cols = 6;
+  const cols = 8;
   const cv = new Canvas(cell * cols, cell * names.length);
   mkdirSync('shots', { recursive: true });
   for (const [row, name] of names.entries()) {
@@ -45,7 +45,7 @@ it('공방 캐릭터 그림 찍기', async () => {
     if (process.env.SAVE) writeFileSync(`shots/${name}.vrm`, new Uint8Array(vrm));
     const ch = await loadCharacter(vrm);
     const exprs = ch.vrm.expressionManager?.expressions.map((e) => e.expressionName).join(',');
-    console.log(`${name}: 삼각형 ${triangleCount(model)}, 재질 ${Object.keys(model.materials).length}, 메시 ${model.meshes.length}, 파일 ${(vrm.byteLength / 1024).toFixed(0)}KB, 만들기 ${(t1 - t0).toFixed(0)}ms, 쓰기 ${(t2 - t1).toFixed(0)}ms, 엉덩이 ${ch.hipsHeight.toFixed(2)}m, 표정 ${exprs}, 팔보정 ${[...ch.restCorrection.keys()].join(',') || '없음'}`);
+    console.log(`${name}: 삼각형 ${triangleCount(model)}, 재질 ${Object.keys(model.materials).length}, 메시 ${model.meshes.length}, 파일 ${(vrm.byteLength / 1024).toFixed(0)}KB, 만들기 ${(t1 - t0).toFixed(0)}ms, 쓰기 ${(t2 - t1).toFixed(0)}ms, 엉덩이 ${ch.hipsHeight.toFixed(2)}m, 표정 ${exprs}, 팔보정 ${[...ch.restCorrection.keys()].join(',') || '없음'}, 흔들림 뼈 ${(ch.vrm.springBoneManager?.joints.size ?? 0)}개`);
     const scene = new THREE.Scene();
     scene.add(ch.root);
     const H = spec.body.height;
@@ -61,15 +61,25 @@ it('공방 캐릭터 그림 찍기', async () => {
     ch.vrm.update(0);
     drawCell(cv, cell * 4, row * cell, cell, scene, 'front', hc, (H / spec.body.heads) * 1.25);
     ch.vrm.expressionManager?.setValue('blink', 0);
+    for (const [k, e] of (['happy', 'angry'] as const).entries()) {
+      ch.vrm.expressionManager?.setValue(e, 1);
+      ch.vrm.update(0);
+      drawCell(cv, cell * (5 + k), row * cell, cell, scene, 'front', hc, (H / spec.body.heads) * 1.25);
+      ch.vrm.expressionManager?.setValue(e, 0);
+    }
     // 걷기 동작 한 장면
     const clips = retargetMotions({ scene: motions.scene, clips: motions.animations, boneMap: RIGIFY_DEF_MAP }, ch, LOCOMOTION_MOTIONS) as Record<string, THREE.AnimationClip>;
     const mixer = new THREE.AnimationMixer(ch.vrm.scene);
     mixer.clipAction(clips.run).play();
-    mixer.setTime(clips.run.duration * 0.25);
-    ch.vrm.update(0);
-    drawCell(cv, cell * 5, row * cell, cell, scene, 'side', center, span);
+    for (let k = 0; k < 90; k++) {
+      mixer.update(1 / 60);
+      ch.root.position.z += 4.5 / 60;
+      ch.vrm.update(1 / 60);
+    }
+    center.z = ch.root.position.z;
+    drawCell(cv, cell * 7, row * cell, cell, scene, 'side', center, span);
     ch.dispose();
   }
   cv.savePng(process.env.OUT ?? 'shots/workshop.png');
-  console.log('✓ shots/workshop.png (칸: 앞, 옆, 뒤, 얼굴, 눈 감음, 달리기 옆)');
+  console.log('✓ shots/workshop.png (칸: 앞, 옆, 뒤, 얼굴, 눈 감음, 웃음, 화남, 달리기 옆)');
 });

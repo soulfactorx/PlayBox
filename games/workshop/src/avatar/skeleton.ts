@@ -1,6 +1,6 @@
 // 설정(키, 등신, 체형)에서 뼈 위치와 몸 치수를 계산한다.
 // 좌표: 위 +Y, 캐릭터는 +Z를 보고, 캐릭터의 왼쪽이 +X (VRM 1.0 기준). 단위 m. 처음 자세는 T자.
-import type { BodySpec } from './spec';
+import type { BodySpec, FaceSpec } from './spec';
 
 export type Vec3 = [number, number, number];
 
@@ -67,12 +67,19 @@ export interface BodyDims {
   bust: number;
   /** 0 = 꼬마, 1 = 늘씬 */
   slim: number;
+  /** 얼굴 모양 (0..1) */
+  jaw: number;
+  chin: number;
+  cheek: number;
+  /** 얼굴 아래쪽 세로 배율 */
+  lowerY: number;
+  nose: number;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-export function buildSkeleton(body: BodySpec): Skeleton {
+export function buildSkeleton(body: BodySpec, face?: Partial<FaceSpec>): Skeleton {
   const H = clamp(body.height, 0.8, 2.1);
   const N = clamp(body.heads, 2.5, 8.5);
   const m = clamp(body.masculine, 0, 1);
@@ -156,6 +163,11 @@ export function buildSkeleton(body: BodySpec): Skeleton {
       height: H, headH, headC, headR, chinY, neckY, neckR, shoulderY, shoulderHalf, chestY, chestHalf,
       waistY, waistHalf, hipY, hipHalf, crotchY, depth: ws, legX, kneeY, ankleY, footLen, armR, legR, fingerX,
       ws, masc: m, bust: clamp(body.bust, 0, 1) * (1 - m), slim,
+      jaw: clamp(face?.jaw ?? 0.45, 0, 1),
+      chin: clamp(face?.chin ?? 0.6, 0, 1),
+      cheek: clamp(face?.cheek ?? 0.35, 0, 1),
+      lowerY: lerp(0.9, 1.1, clamp(face?.faceLength ?? 0.45, 0, 1)),
+      nose: clamp(face?.nose ?? 1, 0, 1.6),
     },
   };
 }
