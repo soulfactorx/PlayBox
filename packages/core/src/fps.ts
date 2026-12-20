@@ -27,8 +27,9 @@ export class FpsMeter {
     this.worst = Math.max(this.worst, dt);
     if (this.acc >= 0.5) {
       this.fps = Math.round(this.frames / this.acc);
-      const worstMs = Math.round(this.worst * 1000);
-      this.el.textContent = `${this.fps} FPS · 최저 ${Math.round(1000 / Math.max(worstMs, 1))} · ${this.extra}`;
+      // 가장 느렸던 한 프레임을 FPS로 바꾼 값. 평균보다 클 수 없게 묶는다 (화면 주사율 오차 때문).
+      const low = Math.min(this.fps, Math.round(1 / Math.max(this.worst, 0.001)));
+      this.el.textContent = `${this.fps} FPS · 최저 ${low} · ${this.extra}`;
       this.el.dataset.level = this.fps >= 55 ? 'good' : this.fps >= 40 ? 'ok' : 'bad';
       this.frames = 0;
       this.acc = 0;
