@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import '@playbox/core/style.css';
-import { createRenderer, FollowCamera, FpsMeter, setupGamePage, startLoop, TouchControls } from '@playbox/core';
+import { createRenderer, FollowCamera, FpsMeter, setupGamePage, showStartError, startLoop, TouchControls } from '@playbox/core';
 import { buildWorld } from './world';
 import { Player } from './player';
 
@@ -40,10 +40,4 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch((err: unknown) => {
-  console.error(err);
-  const box = document.createElement('div');
-  box.className = 'pb-error';
-  box.textContent = `게임을 시작하지 못했어요.\n${err instanceof Error ? err.message : String(err)}`;
-  document.body.appendChild(box);
-});
+main().catch(showStartError);

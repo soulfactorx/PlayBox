@@ -40,3 +40,18 @@ export function setupGamePage(opts: { fullscreenButton?: boolean } = {}): void {
     document.body.appendChild(btn);
   }
 }
+
+/** 게임이 시작하지 못했을 때 화면에 이유를 보여 준다. 폰 화면을 찍어 보내면 원인을 찾기 쉽다. */
+export function showStartError(err: unknown): void {
+  console.error(err);
+  const box = document.createElement('div');
+  box.className = 'pb-error';
+  const msg = err instanceof Error ? err.message : String(err);
+  const support = (err as { support?: Record<string, boolean> } | null)?.support;
+  const detail = support
+    ? `\n\nWebGPU ${support.webgpu ? '있음' : '없음'} · WebGL2 ${support.webgl2 ? '있음' : '없음'} · WebGL ${support.webgl ? '있음' : '없음'}` +
+      '\n크롬 설정에서 하드웨어 가속이 켜져 있는지 확인해 주세요.'
+    : '';
+  box.textContent = `게임을 시작하지 못했어요.\n${msg}${detail}`;
+  document.body.appendChild(box);
+}

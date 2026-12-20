@@ -17,6 +17,26 @@ export interface GameRenderer {
   fit(camera: THREE.PerspectiveCamera): void;
 }
 
+/** 이 브라우저에서 쓸 수 있는 3D 그래픽 기능 (문제 확인용) */
+export function graphicsSupport(): { webgpu: boolean; webgl2: boolean; webgl: boolean } {
+  const test = (kind: string) => {
+    try {
+      return !!document.createElement('canvas').getContext(kind);
+    } catch {
+      return false;
+    }
+  };
+  return { webgpu: 'gpu' in navigator, webgl2: test('webgl2'), webgl: test('webgl') };
+}
+
+/** 3D 그래픽을 켤 수 없는 기기일 때 나는 오류 */
+export class NoGraphicsError extends Error {
+  constructor(readonly support: ReturnType<typeof graphicsSupport>) {
+    super('이 브라우저에서 3D 그래픽(WebGL 2)을 켤 수 없어요.');
+    this.name = 'NoGraphicsError';
+  }
+}
+
 /**
  * WebGPU로 먼저 시도하고, 안 되면 WebGL 2로 자동 전환되는 렌더러를 만든다.
  * 주소 끝에 ?gl=webgl 을 붙이면 WebGL 2를 강제한다 (비교·문제 확인용).
@@ -26,8 +46,17 @@ export async function createRenderer(container: HTMLElement, opts: RendererOptio
   const forceWebGL = params.get('gl') === 'webgl';
   const maxPR = Number(params.get('pr')) || opts.maxPixelRatio || 2;
 
+  const support = graphicsSupport();
+  // WebGPU도 없고 WebGL 2도 없으면 three가 알아듣기 어려운 오류를 내므로 먼저 걸러 낸다.
+  if (!support.webgl2 && (forceWebGL || !support.webgpu)) throw new NoGraphicsError(support);
+
   const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL });
-  await renderer.init();
+  try {
+    await renderer.init();
+  } catch (err) {
+    if (!support.webgl2) throw new NoGraphicsError(support);
+    throw err;
+  }
   const pixelRatio = Math.min(window.devicePixelRatio || 1, maxPR);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
