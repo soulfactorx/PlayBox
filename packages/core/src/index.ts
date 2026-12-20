@@ -15,3 +15,4 @@ export * from './character/load-character';
 export * from './character/motion-library';
 export * from './character/locomotion';
 export * from './character/blink';
+export * from './store';

@@ -74,7 +74,7 @@ export async function loadCharacter(source: string | Blob | ArrayBuffer, opts: L
   // 단위가 다른 모델(cm 등)을 사람 크기로 맞춘다. 엉덩이 높이를 0.85m 근처로.
   const restHips = vrm.humanoid.normalizedRestPose.hips?.position?.[1] ?? 0.9;
   let scale = 1;
-  if (restHips > 0 && (restHips < 0.35 || restHips > 2)) scale = 0.85 / restHips;
+  if (restHips > 0 && (restHips < 0.15 || restHips > 2)) scale = 0.85 / restHips;
   vrm.scene.scale.setScalar(scale);
 
   const meta = vrm.meta as { name?: string; title?: string };

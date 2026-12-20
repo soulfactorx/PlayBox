@@ -15,7 +15,8 @@
     "new-game": "node scripts/new-game.mjs",
     "check": "npm run typecheck && npm test && npm run build:site",
     "snapshot": "vitest run --config tools/pose-snapshot/vitest.config.ts --silent=false",
-    "pack-motions": "node scripts/pack-motions.mjs"
+    "pack-motions": "node scripts/pack-motions.mjs",
+    "snapshot:workshop": "vitest run --config tools/workshop-snapshot/vitest.config.ts --silent=false"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",

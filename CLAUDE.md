@@ -13,8 +13,14 @@ PlayBox는 한 사람의 개인 게임 스튜디오다. 주인은 게임 개발 
   - `character/retarget.ts`: 다른 뼈대의 동작을 VRM 정규화 뼈대용으로 다시 찍는다. 원본은 바인드 자세가 T자이고 +Z를 봐야 한다. 클립 `userData.retarget`에 원래 이동 속도와 발 박자를 재어 둔다.
   - `character/motion-library.ts`: 동작 모음 .glb 불러오기, 이름으로 골라 캐릭터용으로 바꾸기.
   - `character/locomotion.ts` (`LocomotionAnimator`): 속도에 맞춘 서기·걷기·뛰기·전력질주 섞기(발 박자 맞춤), 점프→공중→착지. `vrm.update(dt)`까지 대신 부른다.
+  - `store.ts`: 폰 브라우저 저장소(IndexedDB) `storeGet/storeSet/storeDel`. 같은 사이트의 게임·도구가 같이 쓴다. `loadSharedHero()`는 공방이 "게임에서 쓰기"로 넘긴 캐릭터(`hero-vrm`)를 꺼낸다 (웹에서만, APK는 저장소가 따로).
   - `physics.ts`: 원(캐릭터) 대 돌아간 상자 밀어내기, 발밑 높이(지형+상자 윗면). `toon.ts`: 배경용 툰 재질. `ui.ts`: 불러오기 막대, 토스트, 파일 고르기.
 - `tools/pose-snapshot/`: `npm run snapshot`. GPU 없이 캐릭터에 동작을 입혀 앞·옆 모습을 `shots/poses.png`로 그린다. 동작을 바꾸거나 새 캐릭터를 넣으면 이 그림을 보고 확인한다.
+- `tools/workshop-snapshot/`: `npm run snapshot:workshop`. 공방 캐릭터 몇 가지(`variants.ts`)를 .vrm으로 써서 게임과 같은 방법으로 읽고, 앞·옆·뒤·얼굴·눈 감음·달리기를 `shots/workshop.png`로 그린다. 공방 모양을 고치면 이 그림을 본다.
+- `games/workshop/` (캐릭터 공방, 웹 전용 스튜디오 도구, `playbox.kind: "tool"`): 부품을 골라 캐릭터를 만들고 .vrm으로 저장한다.
+  - `src/avatar/`: 모양을 전부 코드로 만든다 (에셋 파일 없음, VRoid 부품 안 씀). `spec.ts`(설정 한 벌, 저장은 이것만), `skeleton.ts`(키·등신·체형 → 뼈 위치), `geom.ts`(관 쓸기·가중치), `body.ts`, `face.ts`(얼굴은 평평한 색 조각, 깜빡임 모프), `hair.ts`(캡 + 다발, 머리·몸통 충돌), `outfit.ts`(몸 고리를 부풀린 옷), `model.ts`, `vrm-writer.ts`(VRM 1.0 + MToon 직접 쓰기).
+  - 미리보기는 만든 .vrm을 `loadCharacter`로 다시 읽어 게임과 똑같이 보여 준다. 내 소품(.glb)은 IndexedDB `part:<id>`에 보관.
+  - APK를 만들지 않는다 (Capacitor 웹뷰는 파일 내려받기가 안 됨). 사이트 첫 화면에 "열기" 버튼으로 뜬다.
 - `games/<게임-id>/`: 게임 하나. Vite + TypeScript + Three.js. `android/`는 Capacitor 안드로이드 프로젝트.
 - `templates/game/`: 새 게임 틀. `npm run new-game -- <id> "<제목>"` 이 이걸 복사해 이름을 채운다.
 - `scripts/`: `new-game.mjs`(새 게임), `build-site.mjs`(Pages용 사이트 빌드), `pack-motions.mjs`(동작 모음에서 필요한 동작만 골라 작은 .glb로).

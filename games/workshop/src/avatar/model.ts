@@ -1,0 +1,51 @@
+// 설정 한 벌 → 뼈대 + 메시 + 재질. 화면 미리보기와 .vrm 저장이 모두 이 결과를 쓴다.
+import { buildSkeleton, type Skeleton } from './skeleton';
+import { buildBody } from './body';
+import { buildFace } from './face';
+import { buildHair } from './hair';
+import { buildOutfit } from './outfit';
+import type { MeshData } from './geom';
+import { mix, type MaterialDef } from './materials';
+import type { AvatarSpec } from './spec';
+
+export interface AvatarModel {
+  spec: AvatarSpec;
+  skeleton: Skeleton;
+  /** 재질마다 하나로 합친 메시 */
+  meshes: MeshData[];
+  materials: Record<string, MaterialDef>;
+}
+
+export function buildAvatar(spec: AvatarSpec): AvatarModel {
+  const sk = buildSkeleton(spec.body);
+  const parts: MeshData[] = [];
+  const materials: Record<string, MaterialDef> = {
+    skin: { color: spec.body.skin, shade: mix(spec.body.skin, '#d98a8a', 0.35), outline: 0.0016, outlineColor: mix(spec.body.skin, '#5a2a2a', 0.6) },
+  };
+  const body = buildBody(sk);
+  body.computeNormals();
+  parts.push(body);
+  const face = buildFace(sk, spec.face, spec.body.skin, spec.hair.color);
+  parts.push(...face.meshes);
+  Object.assign(materials, face.materials);
+  const hair = buildHair(sk, spec.hair);
+  parts.push(...hair.meshes);
+  Object.assign(materials, hair.materials);
+  const outfit = buildOutfit(sk, spec);
+  parts.push(...outfit.meshes);
+  Object.assign(materials, outfit.materials);
+
+  // 같은 재질은 하나로 합친다
+  const merged = new Map<string, MeshData>();
+  for (const p of parts) {
+    if (!p.triCount) continue;
+    const m = merged.get(p.material);
+    if (m) m.append(p);
+    else merged.set(p.material, p);
+  }
+  return { spec, skeleton: sk, meshes: [...merged.values()], materials };
+}
+
+export function triangleCount(m: AvatarModel): number {
+  return m.meshes.reduce((s, x) => s + x.triCount, 0);
+}

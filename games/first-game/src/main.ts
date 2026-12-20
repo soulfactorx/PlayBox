@@ -8,6 +8,7 @@ import {
   FollowCamera,
   FpsMeter,
   loadCharacter,
+  loadSharedHero,
   LoadingOverlay,
   loadMotionLibrary,
   pickFile,
@@ -34,12 +35,23 @@ async function main(): Promise<void> {
   const scene = new THREE.Scene();
   const world = buildWorld(scene);
 
-  // 주소 끝에 ?char=파일주소 를 붙이면 다른 캐릭터로 시작한다 (시험용)
-  const charUrl = new URLSearchParams(location.search).get('char') || HERO_CHARACTER;
-  const [character, motions] = await Promise.all([
-    loadCharacter(charUrl, { onProgress: (p) => loading.set(p * 0.9) }),
-    loadMotionLibrary(MOTION_LIBRARY, RIGIFY_DEF_MAP),
-  ]);
+  // 주소 끝에 ?char=파일주소 를 붙이면 다른 캐릭터로 시작한다 (시험용).
+  // 그렇지 않으면 캐릭터 공방에서 "게임에서 쓰기"로 넘긴 캐릭터가 있을 때 그걸로 시작한다 (웹에서만).
+  const charParam = new URLSearchParams(location.search).get('char');
+  const shared = !charParam && __BUILD_TARGET__ === 'web' ? await loadSharedHero() : undefined;
+  const loadHero = async (): Promise<Character> => {
+    if (shared) {
+      try {
+        return await loadCharacter(shared.vrm.slice(0), { onProgress: (p) => loading.set(p * 0.9) });
+      } catch (err) {
+        console.warn('공방 캐릭터를 불러오지 못해 기본 캐릭터로 시작해요', err);
+        toast('공방 캐릭터를 불러오지 못해서 기본 캐릭터로 시작했어요.', 5000);
+      }
+    }
+    return loadCharacter(charParam || HERO_CHARACTER, { onProgress: (p) => loading.set(p * 0.9) });
+  };
+  const [character, motions] = await Promise.all([loadHero(), loadMotionLibrary(MOTION_LIBRARY, RIGIFY_DEF_MAP)]);
+  if (shared && character.name === shared.name) toast(`캐릭터 공방에서 만든 ${shared.name}(으)로 시작해요.`);
   loading.set(0.95, '동작 맞추는 중…');
 
   const player = new Player(scene, world);
@@ -88,6 +100,19 @@ async function main(): Promise<void> {
     }
   });
   document.body.appendChild(pickBtn);
+
+  // 웹에서는 캐릭터 공방으로 바로 가는 버튼
+  if (__BUILD_TARGET__ === 'web') {
+    const ws = document.createElement('a');
+    ws.className = 'pb-chip';
+    ws.textContent = '공방';
+    ws.href = '../workshop/';
+    ws.style.top = 'calc(env(safe-area-inset-top, 0px) + 10px)';
+    ws.style.right = 'calc(env(safe-area-inset-right, 0px) + 168px)';
+    ws.style.textDecoration = 'none';
+    ws.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.body.appendChild(ws);
+  }
 
   const onResize = () => gr.fit(follow.camera);
   window.addEventListener('resize', onResize);

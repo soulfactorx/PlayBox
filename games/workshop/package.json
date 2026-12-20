@@ -1,0 +1,21 @@
+{
+  "name": "@playbox-game/workshop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "playbox": {
+    "title": "캐릭터 공방",
+    "kind": "tool",
+    "description": "부품을 골라 나만의 애니풍 캐릭터를 만들고 .vrm으로 저장해요."
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "@playbox/core": "*",
+    "three": "^0.187.0"
+  }
+}

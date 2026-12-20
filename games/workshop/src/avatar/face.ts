@@ -1,0 +1,354 @@
+// 얼굴: 눈(흰자·눈동자·동공·반짝임·속눈썹), 눈썹, 입, 코, 볼 홍조.
+// 모두 얼굴 앞면에 얇게 붙인 평평한 모양이다 (그림 파일 없이 색만으로 그린다).
+// 눈 깜빡임은 눈 모양을 아래 눈꺼풀 선으로 눌러 모으는 모프로 만든다.
+import { boneIndex as bi, type Skeleton, type Vec3 } from './skeleton';
+import { FaceSurface } from './body';
+import { clamp, lerp, MeshData, type Weights } from './geom';
+import type { FaceSpec } from './spec';
+import { darken, lighten, mix, type MaterialDef } from './materials';
+
+type P2 = [number, number];
+
+const HEAD: Weights = [[bi("head"), 1]];
+
+/** 볼록 다각형 subject를 볼록 다각형 clip 안쪽만 남긴다 (Sutherland–Hodgman). 둘 다 반시계 방향. */
+export function clipConvex(subject: P2[], clip: P2[]): P2[] {
+  let out = subject;
+  for (let i = 0; i < clip.length && out.length; i++) {
+    const a = clip[i], b = clip[(i + 1) % clip.length];
+    const inside = (p: P2) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0;
+    const inter = (p: P2, q: P2): P2 => {
+      const x1 = a[0], y1 = a[1], x2 = b[0], y2 = b[1], x3 = p[0], y3 = p[1], x4 = q[0], y4 = q[1];
+      const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4) || 1e-12;
+      const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+      return [x1 + t * (x2 - x1), y1 + t * (y2 - y1)];
+    };
+    const input = out;
+    out = [];
+    for (let k = 0; k < input.length; k++) {
+      const p = input[k], q = input[(k + 1) % input.length];
+      if (inside(q)) {
+        if (!inside(p)) out.push(inter(p, q));
+        out.push(q);
+      } else if (inside(p)) out.push(inter(p, q));
+    }
+  }
+  return out;
+}
+
+const ellipse = (cx: number, cy: number, rx: number, ry: number, n = 20): P2[] =>
+  Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2;
+    return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry] as P2;
+  });
+
+/** 반시계 방향으로 맞춘다 */
+const ccw = (p: P2[]): P2[] => {
+  let s = 0;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return s < 0 ? [...p].reverse() : p;
+};
+
+class FaceBuilder {
+  meshes = new Map<string, MeshData>();
+  constructor(
+    private surf: FaceSurface,
+    private base: number,
+    private step: number,
+  ) {}
+
+  private mesh(mat: string): MeshData {
+    let m = this.meshes.get(mat);
+    if (!m) {
+      m = new MeshData(`face_${mat}`, mat);
+      this.meshes.set(mat, m);
+    }
+    return m;
+  }
+
+  private to3(x: number, y: number, layer: number): Vec3 {
+    return [x, y, this.surf.z(x, y) + this.base + layer * this.step];
+  }
+
+  /** 볼록 다각형을 얼굴에 붙인다. blink: 꼭짓점 하나를 깜빡일 때 옮길 (x,y)를 돌려주는 함수 */
+  poly(mat: string, pts: P2[], layer: number, morph?: Morphs): void {
+    if (pts.length < 3) return;
+    const m = this.mesh(mat);
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+    const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    const rings = 3;
+    const t0 = m.triCount;
+    const center = this.add(m, cx, cy, layer, morph);
+    const ids: number[][] = [];
+    for (let r = 1; r <= rings; r++) {
+      const k = r / rings;
+      ids.push(pts.map((p) => this.add(m, cx + (p[0] - cx) * k, cy + (p[1] - cy) * k, layer, morph)));
+    }
+    const n = pts.length;
+    for (let i = 0; i < n; i++) m.tri(center, ids[0][i], ids[0][(i + 1) % n]);
+    for (let r = 0; r + 1 < rings; r++) for (let i = 0; i < n; i++) {
+      const a = ids[r][i], b = ids[r][(i + 1) % n], c = ids[r + 1][(i + 1) % n], d = ids[r + 1][i];
+      m.tri(a, d, c);
+      m.tri(a, c, b);
+    }
+    this.faceForward(m, t0);
+  }
+
+  /** 선 모양 띠: 중심선 pts, 위치마다 두께 */
+  strip(mat: string, pts: P2[], width: (t: number) => number, layer: number, morph?: Morphs): void {
+    if (pts.length < 2) return;
+    const m = this.mesh(mat);
+    const t0 = m.triCount;
+    const L: number[] = [];
+    const R: number[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const l = Math.hypot(dx, dy) || 1;
+      const nx = -dy / l, ny = dx / l;
+      const w = width(i / (pts.length - 1)) / 2;
+      L.push(this.add(m, pts[i][0] + nx * w, pts[i][1] + ny * w, layer, morph));
+      R.push(this.add(m, pts[i][0] - nx * w, pts[i][1] - ny * w, layer, morph));
+    }
+    for (let i = 0; i + 1 < pts.length; i++) {
+      m.tri(L[i], R[i], R[i + 1]);
+      m.tri(L[i], R[i + 1], L[i + 1]);
+    }
+    this.faceForward(m, t0);
+  }
+
+  private add(m: MeshData, x: number, y: number, layer: number, morph?: Morphs): number {
+    const i = m.vert(this.to3(x, y, layer), HEAD);
+    if (morph) {
+      for (const [name, fn] of Object.entries(morph)) {
+        const [nx, ny] = fn(x, y);
+        const p = this.to3(x, y, layer);
+        const q = this.to3(nx, ny, layer);
+        m.setMorph(name, i, [q[0] - p[0], q[1] - p[1], q[2] - p[2]]);
+      }
+    }
+    return i;
+  }
+
+  /** 삼각형이 +Z(앞)를 보게 */
+  private faceForward(m: MeshData, t0: number): void {
+    for (let t = t0; t < m.triCount; t++) {
+      const [a, b, c] = [m.idx[t * 3] * 3, m.idx[t * 3 + 1] * 3, m.idx[t * 3 + 2] * 3];
+      const P = m.pos;
+      const nz = (P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[b + 1] - P[a + 1]) * (P[c] - P[a]);
+      if (nz < 0) {
+        const k = t * 3;
+        [m.idx[k + 1], m.idx[k + 2]] = [m.idx[k + 2], m.idx[k + 1]];
+      }
+    }
+  }
+}
+
+type Morphs = Record<string, (x: number, y: number) => P2>;
+
+interface EyeShape {
+  /** 위 눈꺼풀 높이, 아래 높이 (눈 반너비 기준) */
+  top: number;
+  bottom: number;
+  /** 바깥 눈꼬리 올라감 (+) / 처짐 (-) */
+  tilt: number;
+  /** 눈동자 크기 */
+  iris: number;
+  /** 속눈썹 두께 */
+  lash: number;
+}
+
+const EYES: Record<FaceSpec['eyeStyle'], EyeShape> = {
+  round: { top: 1.18, bottom: 0.95, tilt: 0.06, iris: 0.74, lash: 0.2 },
+  sharp: { top: 0.9, bottom: 0.62, tilt: 0.16, iris: 0.68, lash: 0.22 },
+  droopy: { top: 1.08, bottom: 0.82, tilt: -0.16, iris: 0.74, lash: 0.19 },
+  cat: { top: 0.95, bottom: 0.7, tilt: 0.3, iris: 0.62, lash: 0.24 },
+  sleepy: { top: 0.62, bottom: 0.8, tilt: -0.05, iris: 0.76, lash: 0.22 },
+};
+
+export interface FaceResult {
+  meshes: MeshData[];
+  materials: Record<string, MaterialDef>;
+}
+
+export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: string): FaceResult {
+  const d = sk.d;
+  const surf = new FaceSurface(sk);
+  const ry = d.headR[1];
+  const hc = d.headC;
+  const fb = new FaceBuilder(surf, d.headH * 0.0035, d.headH * 0.0022);
+  const mats: Record<string, MaterialDef> = {};
+  const flat = (key: string, color: string) => {
+    mats[key] = { color, flat: true, outline: 0 };
+    return key;
+  };
+
+  const shape = EYES[f.eyeStyle] ?? EYES.round;
+  const { W, ex, ey } = eyeLayout(sk, f);
+  const lashCol = mix(darken(hairColor, 0.55), '#1b1420', 0.6);
+
+  const sclera = flat('eyeWhite', '#fbfcff');
+  const lash = flat('lash', lashCol);
+  const hi = flat('eyeHi', '#ffffff');
+  const brow = flat('brow', mix(darken(hairColor, 0.25), lashCol, 0.3));
+  const mouthLine = flat('mouthLine', '#6b3a3c');
+  const mouthIn = flat('mouthIn', '#c2565f');
+  const nose = flat('nose', darken(skin, 0.14));
+  const blush = flat('blush', mix(skin, '#ff8f9c', 0.45));
+
+  for (const side of [1, -1] as const) {
+    const s = side === 1 ? 'L' : 'R';
+    const irisHex = side === -1 && f.iris2 ? f.iris2 : f.iris;
+    const irisDark = flat(`iris${s}D`, darken(irisHex, 0.55));
+    const irisMain = flat(`iris${s}`, irisHex);
+    const irisLight = flat(`iris${s}H`, lighten(irisHex, 0.45));
+    const pupil = flat(`pupil${s}`, darken(irisHex, 0.8));
+    // 이 눈의 로컬 좌표 (u: 바깥쪽 +, v: 위 +) → 얼굴 좌표
+    const cx = side * ex;
+    const toF = (u: number, v: number): P2 => [cx + side * u * W, ey + v * W + shape.tilt * u * W];
+    // 흰자 윤곽 (로컬, 반시계)
+    const outline: P2[] = [];
+    const N = 28;
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const c = Math.cos(a), sn = Math.sin(a);
+      const v = sn > 0 ? sn * shape.top * (1 - 0.12 * c * c) : sn * shape.bottom * (1 - 0.25 * Math.max(0, c));
+      outline.push([c * (c > 0 ? 1.04 : 0.96), v]);
+    }
+    const scl = ccw(outline.map(([u, v]) => toF(u, v)));
+    // 감은 눈: 아래 눈꺼풀 쪽 선으로 모은다
+    const closeY = (u: number) => ey - shape.bottom * W * 0.35 + shape.tilt * u * W - 0.12 * W * (1 - u * u);
+    const localU = (x: number) => ((x - cx) * side) / W;
+    const squash = (k: number) => (x: number, y: number): P2 => {
+      const yc = closeY(localU(x));
+      return [x, yc + (y - yc) * k];
+    };
+    const blinkMorph = (k: number): Morphs => ({
+      blink: squash(k),
+      [side === 1 ? 'blinkLeft' : 'blinkRight']: squash(k),
+    });
+    const m0 = blinkMorph(0.04);
+    const mLash = blinkMorph(0.5);
+
+    fb.poly(sclera, scl, 0, m0);
+    const irisR = shape.iris;
+    const icx = 0.02, icy = -0.02 * shape.top;
+    const iris = (sx: number, sy: number, ox = 0, oy = 0) =>
+      ccw(ellipse(icx + ox, icy + oy, irisR * sx, irisR * 1.22 * sy * Math.max(shape.top, 0.9), 22).map(([u, v]) => toF(u, v)));
+    fb.poly(irisDark, clipConvex(iris(1, 1), scl), 1, m0);
+    fb.poly(irisMain, clipConvex(iris(0.82, 0.8, 0, -0.06), scl), 2, m0);
+    fb.poly(irisLight, clipConvex(iris(0.6, 0.34, 0, -0.52 * irisR), scl), 3, m0);
+    fb.poly(pupil, clipConvex(iris(0.34, 0.42, 0, 0.02), scl), 4, m0);
+    // 반짝임
+    const hl = (u: number, v: number, r: number) => ccw(ellipse(u, v, r, r * 1.1, 12).map(([a, b]) => toF(a, b)));
+    fb.poly(hi, clipConvex(hl(icx - irisR * 0.38, irisR * 0.42, irisR * 0.28), scl), 5, blinkMorph(0.02));
+    fb.poly(hi, clipConvex(hl(icx + irisR * 0.36, -irisR * 0.48, irisR * 0.12), scl), 5, blinkMorph(0.02));
+    // 위 속눈썹: 흰자 위쪽 선을 따라, 바깥으로 갈수록 두껍고 끝은 살짝 튀어나온다
+    const top: P2[] = [];
+    const M = 16;
+    for (let i = 0; i <= M; i++) {
+      const a = Math.PI * (1 - i / M) * 0.97 + 0.015;
+      const c = Math.cos(a), sn = Math.sin(a);
+      top.push(toF(c * (c > 0 ? 1.04 : 0.96), sn * shape.top * (1 - 0.12 * c * c) + 0.04));
+    }
+    top.push(toF(1.2, shape.top * 0.15 + 0.12 + shape.tilt * 0.4));
+    const lashW = (t: number) => W * shape.lash * (0.45 + 0.9 * Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05)) * (0.6 + 0.4 * t));
+    fb.strip(lash, top, lashW, 6, mLash);
+    // 아래 속눈썹 (바깥 쪽만 짧게)
+    const bot: P2[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const a = -0.15 - (i / 6) * 0.9;
+      bot.push(toF(Math.cos(a) * 1.0, Math.sin(a) * shape.bottom * 1.02 - 0.02));
+    }
+    fb.strip(lash, bot, (t) => W * 0.06 * (1 - t * 0.6), 6, blinkMorph(0.3));
+    // 눈썹
+    const bl = clamp(f.brow === 'thick' ? 1.6 : 1, 0.5, 2);
+    const by = ey + W * (shape.top + 0.75);
+    const bShape: Record<FaceSpec['brow'], { inner: number; outer: number; arch: number }> = {
+      soft: { inner: 0, outer: -0.05, arch: 0.18 },
+      straight: { inner: 0.02, outer: 0, arch: 0.04 },
+      angry: { inner: -0.32, outer: 0.18, arch: 0.05 },
+      worried: { inner: 0.3, outer: -0.12, arch: 0.08 },
+      thick: { inner: 0, outer: -0.04, arch: 0.12 },
+    };
+    const bs = bShape[f.brow] ?? bShape.soft;
+    const bpts: P2[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      const u = lerp(-0.85, 1.05, t);
+      const v = lerp(bs.inner, bs.outer, t) + bs.arch * Math.sin(Math.PI * t);
+      bpts.push([cx + side * u * W, by + v * W]);
+    }
+    fb.strip(brow, bpts, (t) => W * 0.11 * bl * (1 - 0.6 * t), 0);
+    // 볼 홍조: 짧은 빗금 세 개
+    if (f.blush) {
+      for (let k = 0; k < 3; k++) {
+        const bx = cx + side * (W * 0.1 + k * W * 0.32);
+        const yy = ey - W * (shape.bottom + 0.55);
+        fb.strip(blush, [[bx - side * W * 0.08, yy - W * 0.12], [bx + side * W * 0.08, yy + W * 0.12]], () => W * 0.07, 0);
+      }
+    }
+  }
+
+  // 코: 작은 그림자 점
+  const ny = ey - W * 1.25 - ry * 0.05;
+  fb.poly(nose, ccw(ellipse(0, ny, W * 0.09, W * 0.06, 8)), 0);
+
+  // 입
+  const my = hc[1] - ry * lerp(0.6, 0.56, d.slim);
+  const mw = W * 0.55;
+  const curve = (w: number, depth: number, n = 10): P2[] =>
+    Array.from({ length: n + 1 }, (_, i) => {
+      const t = i / n;
+      const x = lerp(-w, w, t);
+      return [x, my - depth * Math.sin(Math.PI * t)] as P2;
+    });
+  switch (f.mouth) {
+    case 'smile':
+      fb.strip(mouthLine, curve(mw, W * 0.18), (t) => W * 0.06 * (0.5 + 0.5 * Math.sin(Math.PI * t)), 1);
+      break;
+    case 'small':
+      fb.poly(mouthIn, ccw(ellipse(0, my, W * 0.13, W * 0.08, 12)), 1);
+      break;
+    case 'open': {
+      const pts: P2[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const a = Math.PI + (i / 12) * Math.PI; // 아래 반원
+        pts.push([Math.cos(a) * mw * 0.65, my + 0.02 * W + Math.sin(a) * W * 0.42]);
+      }
+      fb.poly(mouthIn, ccw(pts), 1);
+      fb.strip(mouthLine, [[-mw * 0.68, my + 0.02 * W], [mw * 0.68, my + 0.02 * W]], () => W * 0.05, 2);
+      break;
+    }
+    case 'cat': {
+      const pts: P2[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        const x = lerp(-mw, mw, t);
+        pts.push([x, my - W * 0.13 * Math.abs(Math.sin(Math.PI * 2 * t))]);
+      }
+      fb.strip(mouthLine, pts, () => W * 0.055, 1);
+      break;
+    }
+    default:
+      fb.strip(mouthLine, [[-mw * 0.6, my], [mw * 0.6, my]], () => W * 0.05, 1);
+  }
+
+  const meshes = [...fb.meshes.values()];
+  for (const m of meshes) m.computeNormals();
+  return { meshes, materials: mats };
+}
+
+/** 눈 위치: 반너비 W, 중심 x(±ex), 높이 ey. 안경 같은 소품도 이걸로 맞춘다. */
+export function eyeLayout(sk: Skeleton, f: FaceSpec): { W: number; ex: number; ey: number } {
+  const d = sk.d;
+  const [rx, ry] = d.headR;
+  const big = clamp(f.eyeSize, 0.6, 1.5) * lerp(1.18, 1, d.slim);
+  const W = rx * 0.235 * big;
+  const ex = rx * lerp(0.36, 0.38, d.slim) * clamp(f.eyeGap, 0.8, 1.2) + (W - rx * 0.235) * 0.45;
+  const ey = d.headC[1] - ry * 0.17 + clamp(f.eyeHeight, -1, 1) * ry * 0.06;
+  return { W, ex, ey };
+}

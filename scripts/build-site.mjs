@@ -17,7 +17,15 @@ const games = readdirSync(join(root, 'games'), { withFileTypes: true })
   .map((d) => {
     const dir = join(root, 'games', d.name);
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-    return { id: d.name, dir, version: pkg.version, title: pkg.playbox?.title ?? d.name, hasAndroid: existsSync(join(dir, 'android')) };
+    return {
+      id: d.name,
+      dir,
+      version: pkg.version,
+      title: pkg.playbox?.title ?? d.name,
+      kind: pkg.playbox?.kind ?? 'game',
+      description: pkg.playbox?.description ?? '',
+      hasAndroid: existsSync(join(dir, 'android')),
+    };
   });
 
 for (const g of games) {
@@ -34,8 +42,9 @@ const cards = games
     const apk = `${repoUrl}/releases/download/${tag}/${studio.repo.toLowerCase()}-${tag}.apk`;
     return `<li class="card">
       <h2>${esc(g.title)}</h2>
-      <p class="ver">v${esc(g.version)}</p>
-      <a class="btn primary" href="./${esc(g.id)}/">바로 플레이</a>
+      <p class="ver">${g.kind === 'tool' ? '스튜디오 도구 · ' : ''}v${esc(g.version)}</p>
+      ${g.description ? `<p class="desc">${esc(g.description)}</p>` : ''}
+      <a class="btn primary" href="./${esc(g.id)}/">${g.kind === 'tool' ? '열기' : '바로 플레이'}</a>
       ${g.hasAndroid ? `<a class="btn" href="${esc(apk)}">APK 받기</a>` : ''}
     </li>`;
   })
@@ -59,6 +68,7 @@ writeFileSync(
   .card { background: #181b22; border: 1px solid #262a33; border-radius: 14px; padding: 16px; }
   .card h2 { margin: 0; font-size: 20px; }
   .ver { margin: 2px 0 12px; color: #9aa1ad; font-size: 14px; }
+  .desc { margin: -6px 0 12px; color: #c6cbd4; font-size: 14px; }
   .btn { display: inline-block; min-height: 44px; line-height: 44px; padding: 0 18px; margin: 0 8px 0 0; border-radius: 10px; color: #eef0f4; background: #262a33; text-decoration: none; font-weight: 600; }
   .btn.primary { background: #3d6fd8; }
   .tip { margin-top: 24px; color: #9aa1ad; font-size: 14px; }
