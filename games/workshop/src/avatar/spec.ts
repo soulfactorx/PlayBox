@@ -99,9 +99,19 @@ export interface CustomPartSpec {
   scale: number;
 }
 
+/** 다른 곳에서 만든 .vrm을 열었을 때: 그 파일을 바탕으로 색과 소품만 바꾼다 */
+export interface BaseVrmSpec {
+  /** 폰 저장소에 보관한 원본 파일 키 (vrm:<id>) */
+  vrmId: string;
+  /** 재질 번호 → 덧입힐 색 (흰색이면 원래 색) */
+  tints: Record<string, string>;
+}
+
 export interface AvatarSpec {
   version: 1;
   name: string;
+  /** 있으면 바깥 .vrm 바탕 모드 (몸·머리·옷 설정은 쓰지 않음) */
+  base?: BaseVrmSpec;
   body: BodySpec;
   face: FaceSpec;
   hair: HairSpec;
@@ -168,6 +178,7 @@ export function normalizeSpec(raw: unknown): AvatarSpec {
     hair: { ...d.hair, ...(r.hair ?? {}) },
     outfit: { ...d.outfit, ...(r.outfit ?? {}) },
     custom: Array.isArray(r.custom) ? r.custom : [],
+    ...(r.base && typeof r.base.vrmId === 'string' ? { base: { vrmId: r.base.vrmId, tints: { ...(r.base.tints ?? {}) } } } : {}),
   };
 }
 

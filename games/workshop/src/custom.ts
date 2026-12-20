@@ -124,6 +124,15 @@ async function imageToPng(img: CanvasImageSource & { width: number; height: numb
 
 /** 설정에 맞춰 소품을 뼈 위치에 놓은 메시들 (.vrm에 넣을 것). 불러오지 못한 소품은 빼고 이름을 알려 준다. */
 export async function customExtras(parts: CustomPartSpec[], sk: Skeleton): Promise<{ extras: ExtraMesh[]; failed: string[] }> {
+  return placeParts(parts, (b) => sk.pos[b]);
+}
+
+/** base(뼈) 기준 위치에 소품을 놓는다. 바깥 .vrm에서는 뼈 기준 (0,0,0)으로 넣어 뼈의 자식 노드로 붙인다. */
+export async function placeParts(
+  parts: CustomPartSpec[],
+  basePos: (bone: CustomPartSpec['bone']) => [number, number, number],
+  flipZ = false,
+): Promise<{ extras: ExtraMesh[]; failed: string[] }> {
   const extras: ExtraMesh[] = [];
   const failed: string[] = [];
   for (const p of parts) {
@@ -134,10 +143,13 @@ export async function customExtras(parts: CustomPartSpec[], sk: Skeleton): Promi
       failed.push(p.name);
       continue;
     }
-    const base = sk.pos[p.bone];
+    const base = basePos(p.bone);
+    const f = flipZ ? -1 : 1;
     const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(base[0] + p.offset[0], base[1] + p.offset[1], base[2] + p.offset[2]),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.rotation.map((d) => (d * Math.PI) / 180) as [number, number, number]))),
+      new THREE.Vector3(base[0] + p.offset[0] * f, base[1] + p.offset[1], base[2] + p.offset[2] * f),
+      new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(0, 1, 0), flipZ ? Math.PI : 0)
+        .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.rotation.map((d) => (d * Math.PI) / 180) as [number, number, number])))),
       new THREE.Vector3(p.scale, p.scale, p.scale),
     );
     const nm = new THREE.Matrix3().getNormalMatrix(m);

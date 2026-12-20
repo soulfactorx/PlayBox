@@ -99,6 +99,11 @@ export class Preview {
     this.ch = ch;
     this.scene.add(ch.root);
     old?.dispose();
+    if (!height) {
+      ch.vrm.scene.updateMatrixWorld(true);
+      const head = ch.vrm.humanoid.getNormalizedBoneNode('head') ?? ch.vrm.humanoid.getRawBoneNode('head');
+      height = Math.max(0.5, (head?.getWorldPosition(new THREE.Vector3()).y ?? 1.4) * 1.12);
+    }
     this.height = height;
     this.equip(ch);
   }

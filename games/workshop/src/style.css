@@ -183,3 +183,10 @@ button { font: inherit; color: inherit; }
 }
 
 .ws-nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #c9c3d8; font-size: 15px; line-height: 1.6; }
+
+.ws-matrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #24212f; }
+.ws-matrow__name { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-matrow__color { flex: 0 0 auto; -webkit-appearance: none; appearance: none; }
+.ws-matrow__color::-webkit-color-swatch-wrapper { padding: 0; opacity: 0; }
+.ws-matrow .ws-chip { min-height: 34px; padding: 0 10px; font-size: 13px; }
+.ws-note { white-space: pre-line; }

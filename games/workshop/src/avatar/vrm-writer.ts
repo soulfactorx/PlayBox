@@ -232,7 +232,8 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
   };
 
   const json: Record<string, unknown> = {
-    asset: { version: '2.0', generator: 'PlayBox 캐릭터 공방' },
+    // 공방에서 다시 열면 그대로 이어 꾸밀 수 있게 설정을 같이 넣어 둔다
+    asset: { version: '2.0', generator: 'PlayBox 캐릭터 공방', extras: { playboxWorkshop: model.spec } },
     extensionsUsed: ['VRMC_vrm', 'VRMC_materials_mtoon'],
     extensions: { VRMC_vrm: vrm },
     scene: 0,

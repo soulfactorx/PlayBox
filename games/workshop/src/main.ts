@@ -7,6 +7,7 @@ import { buildAvatar } from './avatar/model';
 import { writeVrm } from './avatar/vrm-writer';
 import { Preview, type Framing, type Pose } from './preview';
 import { customExtras, importPart, removePart } from './custom';
+import { buildExternal, openVrmFile, type VrmInfo } from './external';
 import { randomize } from './random';
 import * as O from './options';
 import { buttons, chips, el, section, slider, swatches, toggle } from './ui/kit';
@@ -21,9 +22,13 @@ interface Slot {
 
 const SLOTS_KEY = 'workshop:chars';
 const CURRENT_KEY = 'workshop:current';
-type Tab = 'hair' | 'face' | 'body' | 'outfit' | 'acc' | 'save';
+type Tab = 'hair' | 'face' | 'body' | 'outfit' | 'acc' | 'save' | 'color';
 const TABS: [Tab, string][] = [['hair', '머리'], ['face', '얼굴'], ['body', '몸'], ['outfit', '옷'], ['acc', '소품'], ['save', '저장']];
-const TAB_FRAMING: Record<Tab, Framing> = { hair: 'upper', face: 'face', body: 'full', outfit: 'full', acc: 'upper', save: 'full' };
+/** 바깥 .vrm 바탕일 때 */
+const BASE_TABS: [Tab, string][] = [['color', '색'], ['acc', '소품'], ['save', '저장']];
+const TAB_FRAMING: Record<Tab, Framing> = { hair: 'upper', face: 'face', body: 'full', outfit: 'full', acc: 'upper', save: 'full', color: 'full' };
+let baseInfo: VrmInfo | null = null;
+let tabsEl: HTMLDivElement;
 
 let spec: AvatarSpec = defaultSpec();
 let slots: Slot[] = [];
@@ -52,14 +57,35 @@ async function rebuild(): Promise<void> {
     do {
       pending = false;
       const s = cloneSpec(spec);
-      const model = buildAvatar(s);
-      const { extras, failed } = await customExtras(s.custom, model.skeleton);
+      let failed: string[];
+      if (s.base) {
+        const r = await buildExternal(s);
+        failed = r.failed;
+        const modeChanged = !baseInfo;
+        baseInfo = r.info;
+        if (modeChanged) {
+          renderTabs();
+          renderPanel();
+        }
+        lastVrm = r.bytes;
+        await preview.show(lastVrm, 0);
+      } else {
+        const modeChanged = !!baseInfo;
+        baseInfo = null;
+        if (modeChanged) {
+          renderTabs();
+          renderPanel();
+        }
+        const model = buildAvatar(s);
+        const r = await customExtras(s.custom, model.skeleton);
+        failed = r.failed;
+        lastVrm = writeVrm(model, { extras: r.extras });
+        await preview.show(lastVrm, s.body.height);
+      }
       if (failed.length && failed.join() !== warnedFailed) {
         warnedFailed = failed.join();
         toast(`소품을 불러오지 못했어요: ${failed.join(', ')}`);
       }
-      lastVrm = writeVrm(model, { extras });
-      await preview.show(lastVrm, s.body.height);
     } while (pending);
   } catch (e) {
     console.error(e);
@@ -109,6 +135,7 @@ function redo(): void {
   afterJump();
 }
 function afterJump(): void {
+  renderTabs();
   updateUndo();
   void rebuild();
   scheduleSave();
@@ -199,23 +226,32 @@ function buildLayout(app: HTMLElement): void {
   bottomTools.append(poseSel);
   view.append(tools, bottomTools);
 
-  const tabs = el('div', 'ws-tabs');
-  for (const [t, label] of TABS) {
+  tabsEl = el('div', 'ws-tabs');
+  panel = el('div', 'ws-panel');
+  app.append(view, tabsEl, panel);
+  preview = new Preview(view);
+  renderTabs();
+}
+
+function renderTabs(): void {
+  const list = spec.base ? BASE_TABS : TABS;
+  if (!list.some(([t]) => t === tab)) {
+    tab = list[0][0];
+    setFraming(TAB_FRAMING[tab]);
+  }
+  tabsEl.replaceChildren();
+  for (const [t, label] of list) {
     const b = el('button', 'ws-tab' + (t === tab ? ' is-on' : ''), label);
     b.type = 'button';
-    b.dataset.t = t;
     b.addEventListener('click', () => {
       tab = t;
-      tabs.querySelectorAll('.ws-tab').forEach((x) => x.classList.toggle('is-on', x === b));
+      tabsEl.querySelectorAll('.ws-tab').forEach((x) => x.classList.toggle('is-on', x === b));
       setFraming(TAB_FRAMING[t]);
       renderPanel();
       panel.scrollTop = 0;
     });
-    tabs.append(b);
+    tabsEl.append(b);
   }
-  panel = el('div', 'ws-panel');
-  app.append(view, tabs, panel);
-  preview = new Preview(view);
 }
 
 function setFraming(f: Framing): void {
@@ -309,7 +345,19 @@ function renderPanel(): void {
       swatches(s, ['#4a2f25', '#22232a', '#f4f5f8', '#7a2338', '#c98a4a', '#e04848', '#3a5fa0'], o.shoesColor, (c) => commit((x) => (x.outfit.shoesColor = c)), '색');
       break;
     }
+    case 'color': {
+      renderColors(P);
+      break;
+    }
     case 'acc': {
+      if (spec.base) {
+        if (baseInfo && !baseInfo.canModify) {
+          P.append(el('p', 'ws-note', '이 캐릭터는 만든 사람이 수정을 막아 두어서 소품을 붙일 수 없어요. 보기와 게임에서 쓰기만 돼요.'));
+          break;
+        }
+        renderCustomParts(section(P, '내 소품 넣기', '.glb 파일'));
+        break;
+      }
       let s = section(P, '머리 장식');
       chips(s, O.HEAD_ACC, o.head, (v) => commit((x) => (x.outfit.head = v)));
       swatches(s, O.CLOTH_COLORS, o.headColor, (c) => commit((x) => (x.outfit.headColor = c)), '색');
@@ -378,6 +426,40 @@ function renderCustomParts(s: HTMLElement): void {
   });
 }
 
+function renderColors(P: HTMLElement): void {
+  const info = baseInfo;
+  const s = section(P, '이 캐릭터', spec.base ? '다른 곳에서 만든 .vrm' : '');
+  if (!info) {
+    s.append(el('p', 'ws-note', '파일을 읽는 중이에요…'));
+    return;
+  }
+  s.append(el('p', 'ws-note', `${info.title}${info.authors ? ` · 만든 사람: ${info.authors}` : ''} · VRM ${info.version === '1' ? '1.0' : '0.x'}\n이용 조건: ${info.license || '적혀 있지 않음'}`));
+  s.append(el('p', 'ws-note', '이 파일은 몸·머리·옷을 공방 부품으로 바꿀 수는 없고, 재질마다 색을 덧입히거나 소품을 붙일 수 있어요. 다른 사람이 만든 캐릭터는 그 사람이 정한 이용 조건 안에서만 써 주세요.'));
+  if (!info.canModify) {
+    s.append(el('p', 'ws-note', '만든 사람이 수정을 막아 두어서 색은 바꿀 수 없어요.'));
+    return;
+  }
+  const c = section(P, '재질 색 덧입히기', '흰색이면 원래 색');
+  for (const m of info.materials) {
+    const row = el('div', 'ws-matrow');
+    row.append(el('span', 'ws-matrow__name', m.name));
+    const inp = el('input', 'ws-sw ws-matrow__color');
+    inp.type = 'color';
+    inp.value = spec.base!.tints[m.index] ?? '#ffffff';
+    inp.style.background = inp.value;
+    inp.addEventListener('input', () => {
+      inp.style.background = inp.value;
+      live((x) => (x.base!.tints[m.index] = inp.value));
+    });
+    inp.addEventListener('change', () => commit((x) => (x.base!.tints[m.index] = inp.value)));
+    const reset = el('button', 'ws-chip', '원래대로');
+    reset.type = 'button';
+    reset.addEventListener('click', () => commit((x) => delete x.base!.tints[m.index], true));
+    row.append(inp, reset);
+    c.append(row);
+  }
+}
+
 function renderSave(P: HTMLElement): void {
   let s = section(P, '이름');
   const name = el('input', 'ws-input');
@@ -418,13 +500,23 @@ function renderSave(P: HTMLElement): void {
       },
     },
     {
+      label: '📂 .vrm 파일 열기',
+      onClick: () => void openFile(),
+    },
+    {
       label: '처음 모습으로',
       onClick: () => commit((x) => {
+        if (x.base) {
+          x.base.tints = {};
+          x.custom = [];
+          return;
+        }
         const d = defaultSpec();
         Object.assign(x, { ...d, name: x.name, custom: x.custom });
       }, true),
     },
   ]);
+  s.append(el('p', 'ws-note', '"파일 열기": 공방에서 저장한 .vrm은 그대로 이어서 꾸밀 수 있어요. 다른 곳(VRoid 등)에서 만든 .vrm은 색 덧입히기와 소품 붙이기를 할 수 있어요.'));
   const list = el('div', 'ws-slots');
   for (const slot of slots) {
     const row = el('div', 'ws-slot' + (slot.id === currentId ? ' is-on' : ''));
@@ -451,6 +543,29 @@ function renderSave(P: HTMLElement): void {
   }
   s.append(list);
   P.append(el('p', 'ws-note ws-ver', `캐릭터 공방 v${__APP_VERSION__} · 바꾼 내용은 저절로 저장돼요.`));
+}
+
+async function openFile(): Promise<void> {
+  const file = await pickFile('.vrm,.glb,model/gltf-binary');
+  if (!file) return;
+  const busy = new LoadingOverlay(`${file.name} 여는 중…`);
+  try {
+    const r = await openVrmFile(file, async (id) => !!(await storeGet(`part:${id}`).catch(() => undefined)));
+    await saveNow(true);
+    const slot: Slot = { id: newId(), name: r.spec.name, spec: r.spec, updatedAt: Date.now() };
+    slots.unshift(slot);
+    await storeSet(SLOTS_KEY, slots);
+    await switchTo(slot.id);
+    if (r.kind === 'workshop') {
+      toast(`공방에서 만든 ${r.spec.name}을(를) 열었어요. 이어서 꾸밀 수 있어요.${r.missingParts.length ? `\n이 폰에 없는 소품은 뺐어요: ${r.missingParts.join(', ')}` : ''}`, 5000);
+    } else {
+      toast(`${r.spec.name}을(를) 열었어요.\n${r.info.canModify ? '색 덧입히기와 소품 붙이기를 할 수 있어요.' : '만든 사람이 수정을 막아 두어서 보기와 게임에서 쓰기만 돼요.'}`, 5000);
+    }
+  } catch (e) {
+    toast(`파일을 열지 못했어요.\n${e instanceof Error ? e.message : String(e)}`, 6000);
+  } finally {
+    busy.done();
+  }
 }
 
 function fileName(): string {
