@@ -4,6 +4,7 @@ import './style.css';
 import { HERO_KEY, LoadingOverlay, pickFile, showStartError, startLoop, storeGet, storeSet, toast, type SharedHero } from '@playbox/core';
 import { cloneSpec, defaultSpec, normalizeSpec, type AvatarSpec, type CustomPartSpec } from './avatar/spec';
 import { buildAvatar } from './avatar/model';
+import { loadBase } from './avatar/base';
 import { writeVrm } from './avatar/vrm-writer';
 import { Preview, type Framing, type Pose } from './preview';
 import { customExtras, importPart, removePart } from './custom';
@@ -644,6 +645,12 @@ async function main(): Promise<void> {
   const loading = new LoadingOverlay('캐릭터 공방을 여는 중…');
   buildLayout(app);
   await preview.init();
+  try {
+    await loadBase('./assets/base/female');
+  } catch (e) {
+    console.error(e);
+    toast('기본 모델을 받지 못해서 예전 몸으로 만들어요. 인터넷을 확인하고 다시 열어 주세요.', 6000);
+  }
   try {
     slots = ((await storeGet<Slot[]>(SLOTS_KEY)) ?? []).map((s) => ({ ...s, spec: normalizeSpec(s.spec) }));
   } catch {

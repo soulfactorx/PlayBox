@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { getBase, parseBase, setBase } from './base';
 import { defaultSpec, normalizeSpec } from './spec';
 import { buildAvatar } from './model';
 import { writeVrm } from './vrm-writer';
@@ -13,7 +16,36 @@ function readJson(buf: ArrayBuffer): any {
   return JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, len)));
 }
 
+const asset = (f: string) => fileURLToPath(new URL(`../../public/assets/base/${f}`, import.meta.url));
+
 describe('캐릭터 공방', () => {
+  beforeAll(() => {
+    const b = readFileSync(asset('female.bin'));
+    setBase(parseBase(JSON.parse(readFileSync(asset('female.json'), 'utf8')), b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer));
+  });
+
+  it('기본 모델로 만들고, 만든 사람 표시를 VRM에 넣는다', () => {
+    expect(getBase()?.bones).toEqual([...BONE_NAMES]);
+    const model = buildAvatar(defaultSpec());
+    const json = readJson(writeVrm(model));
+    expect(json.extensions.VRMC_vrm.meta.copyrightInformation).toContain('ALexz.art');
+    expect(json.extensions.VRMC_vrm.meta.creditNotation).toBe('required');
+    // 키를 맞춘다
+    let top = 0;
+    for (const m of model.meshes) if (m.material === 'skin') for (let i = 1; i < m.pos.length; i += 3) top = Math.max(top, m.pos[i]);
+    expect(Math.abs(top - 1.6)).toBeLessThan(0.02);
+  });
+
+  it('기본 모델이 없어도 예전 몸으로 만들어진다', () => {
+    const b = getBase();
+    setBase(null);
+    try {
+      expect(buildAvatar(defaultSpec()).meshes.length).toBeGreaterThan(3);
+    } finally {
+      setBase(b);
+    }
+  });
+
   it('기본 캐릭터를 VRM 1.0으로 쓴다', () => {
     const model = buildAvatar(defaultSpec());
     const json = readJson(writeVrm(model));

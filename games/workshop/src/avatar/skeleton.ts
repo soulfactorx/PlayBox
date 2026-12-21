@@ -80,6 +80,26 @@ export interface BodyDims {
   /** 손 크기·발 크기 배율 */
   hand: number;
   foot: number;
+  /** 기본 모델에서 잰 몸통 단면 (있으면 torsoDims 대신 씀) */
+  torso?: { xs: [number, number][]; zs: [number, number][]; cz: [number, number][] };
+  /** 기본 모델 얼굴의 눈·코·입 자리 */
+  lm?: FaceMarks;
+  /** 얼굴 앞면 높이 (그림을 얼굴에 붙일 때) */
+  surf?: HeightField;
+}
+
+export interface FaceMarks {
+  /** 왼쪽 눈 중심 x, y와 눈 반너비 */
+  eyeX: number;
+  eyeY: number;
+  eyeW: number;
+  noseY: number;
+  mouthY: number;
+}
+
+/** 얼굴 앞에서 본 (x, y) 자리의 표면 z */
+export interface HeightField {
+  z(x: number, y: number): number;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;

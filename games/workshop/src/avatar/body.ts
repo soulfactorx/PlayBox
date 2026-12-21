@@ -1,6 +1,6 @@
 // 기본 몸: 몸통, 팔, 손, 다리, 발, 목, 머리.
 // 옷도 같은 고리(Ring)를 조금 부풀려 만들기 때문에, 고리를 만드는 함수와 메시를 만드는 함수를 나눠 둔다.
-import { boneIndex as bi, type BoneName, type Skeleton, type Vec3 } from './skeleton';
+import { boneIndex as bi, type BoneName, type HeightField, type Skeleton, type Vec3 } from './skeleton';
 import { blend, clamp, frames, latLong, lerp, MeshData, smooth, sweep, type Ring, type Weights } from './geom';
 import { sv } from './sculpt';
 
@@ -52,6 +52,7 @@ export interface TorsoOpts {
 
 export function torsoDims(sk: Skeleton) {
   const d = sk.d;
+  if (d.torso) return d.torso;
   const D = d.ws;
   const xs: [number, number][] = [
     [d.crotchY, d.hipHalf * 0.62],
@@ -187,8 +188,8 @@ export function footRings(sk: Skeleton, side: 1 | -1, n = 10): Ring[] {
     const w = lerp(pts[k].w, pts[k + 1].w, u);
     const h = lerp(pts[k].h, pts[k + 1].h, u);
     const x = ankle[0] + side * 0.004 * t;
-    const wt = blend(bi(`${s}Foot`), bi(`${s}Toes`), smooth(toes[2] - 0.03, toes[2] + 0.01, z));
-    rings.push({ c: [x, h, z], a: X, b: Y, r1: w, r2: h, w: wt });
+    const wt = blend(bi(`${s}Foot`), bi(`${s}Toes`), smooth(toes[2] - 0.03, toes[2] + 0.01, ankle[2] + 0.01 + z));
+    rings.push({ c: [x, h, ankle[2] + 0.01 + z], a: X, b: Y, r1: w, r2: h, w: wt });
   }
   return rings;
 }
@@ -332,7 +333,7 @@ export function headPoint(sk: Skeleton, u: number, v: number): Vec3 {
 }
 
 /** 얼굴 앞면 높이: (x, y)에서 머리 표면의 z (얼굴 장식을 붙일 때 쓴다) */
-export class FaceSurface {
+export class FaceSurface implements HeightField {
   private grid: Float32Array;
   readonly n = 64;
   readonly x0: number;

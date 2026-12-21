@@ -14,6 +14,48 @@ export interface OutfitResult {
   materials: Record<string, MaterialDef>;
 }
 
+/** 옷 속에 가려져 안 보이는 몸 부분인지 (몸 삼각형을 빼서 옷 밖으로 뚫고 나오지 않게) */
+export function outfitCover(sk: Skeleton, spec: AvatarSpec): (p: Vec3) => boolean {
+  const o = spec.outfit;
+  const d = sk.d;
+  const ws = d.ws;
+  const mg = 0.014 * ws;
+  const knee = sk.pos.leftLowerLeg[1];
+  const ankle = sk.pos.leftFoot[1];
+  const hipJ = sk.pos.leftUpperLeg[1];
+  const topBottomY = d.hipY + (d.waistY - d.hipY) * (o.top === 'dress' ? 0.6 : 0.25);
+  const ua = Math.abs(sk.pos.leftUpperArm[0]);
+  const la = Math.abs(sk.pos.leftLowerArm[0]);
+  const hd = Math.abs(sk.pos.leftHand[0]);
+  const sleeveEnd = o.top === 'tank' ? ua + 0.01 : o.top === 'tee' || o.top === 'dress' ? ua + (la - ua) * 0.45 : hd - 0.012;
+  const torsoHalf = (y: number) => profile(torsoDims(sk).xs, y);
+  const armBand = d.armR[0] * 2.2;
+  const pantsTo = o.bottom === 'pants' ? ankle + 0.01 : o.bottom === 'shorts' ? hipJ - (hipJ - knee) * 0.45 : Infinity;
+  const legTo: Record<string, number> = {
+    none: -Infinity,
+    socks: ankle + 0.09 * ws,
+    knee: knee - 0.035 * ws,
+    thigh: hipJ - (hipJ - knee) * 0.45,
+    tights: hipJ + d.legR[0] * 0.55,
+  };
+  const shoeTop = o.shoes === 'sandals' ? -Infinity : o.shoes === 'boots' ? ankle + (knee - ankle) * 0.55 : o.shoes === 'long-boots' ? knee + 0.03 * ws : ankle + 0.02 * ws;
+  const skirted = o.bottom !== 'shorts' && o.bottom !== 'pants';
+  return (p) => {
+    const ax = Math.abs(p[0]), y = p[1];
+    const inArm = Math.abs(y - d.shoulderY) < armBand && ax > torsoHalf(y) + 0.01 * ws;
+    if (inArm) return ax > ua - 0.02 && ax < sleeveEnd - mg;
+    // 상의
+    if (y > topBottomY + mg && y < d.neckY - 0.006 - mg && y > d.hipY - 0.05) return true;
+    // 하의
+    if (y < d.waistY + 0.02 * ws - mg && y > pantsTo + mg) return true;
+    if (skirted && y > d.crotchY - 0.01 + mg && y < lerp(d.hipY, d.waistY, 0.35) - mg && (ax < torsoHalf(y) + 0.02 || y > hipJ - d.legR[0] * 0.5 + mg)) return true;
+    // 양말·스타킹, 신발
+    if (y < legTo[o.legwear] - mg && y > ankle - 0.03) return true;
+    if (y < shoeTop - mg) return true;
+    return false;
+  };
+}
+
 export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = null): OutfitResult {
   const o = spec.outfit;
   const d = sk.d;
@@ -199,6 +241,17 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = nu
     o.bottomColor = o.topColor;
     if (o.bottom !== 'shorts' && o.bottom !== 'pants') skirt((d.waistY - knee) * (o.bottom === 'long-skirt' ? 1.45 : o.bottom === 'mini' ? 0.55 : 0.8), 0.5, o.bottom === 'pleated' ? 12 : 0);
     o.bottomColor = keep;
+  }
+
+  // 치마 속 속바지 (기본 모델은 맨몸이라 늘 입힌다)
+  const skirted = o.bottom !== 'shorts' && o.bottom !== 'pants';
+  if (skirted) {
+    const inner = M('inner', '#f3f0ec', 0.001);
+    sweep(inner, torsoRings(sk, { y0: d.crotchY - 0.012, y1: lerp(d.hipY, d.waistY, 0.35), n: 6, bust: false }), { segs: 24, inflate: 0.004 * ws, capStart: true });
+    for (const side of [1, -1] as const) {
+      const s = side === 1 ? 'left' : 'right';
+      sweep(inner, legRings(sk, side, legY(s) + d.legR[0] * 0.55, legY(s) - d.legR[0] * 0.5, 4), { segs: 16, inflate: 0.004 * ws });
+    }
   }
 
   // ---------- 양말·스타킹 ----------

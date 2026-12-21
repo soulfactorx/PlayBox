@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadCharacter, retargetMotions, RIGIFY_DEF_MAP } from '../../packages/core/src/index';
 import { LOCOMOTION_MOTIONS } from '../../games/first-game/src/config';
 import { buildAvatar, triangleCount } from '../../games/workshop/src/avatar/model';
+import { parseBase, setBase } from '../../games/workshop/src/avatar/base';
 import { writeVrm } from '../../games/workshop/src/avatar/vrm-writer';
 import { VARIANTS } from './variants';
 import { Canvas, drawScene } from '../pose-snapshot/raster';
@@ -29,6 +30,7 @@ const ab = (p: string) => {
 };
 
 it('공방 캐릭터 그림 찍기', async () => {
+  if (process.env.BASE !== 'off') setBase(parseBase(JSON.parse(readFileSync('games/workshop/public/assets/base/female.json', 'utf8')), ab('games/workshop/public/assets/base/female.bin')));
   const names = (process.env.VARIANTS ?? Object.keys(VARIANTS).join(',')).split(',');
   const motions = await new GLTFLoader().parseAsync(ab('games/first-game/public/assets/motions/locomotion.glb'), '');
   const cell = 280;

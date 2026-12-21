@@ -3,7 +3,9 @@ import { buildSkeleton, type Skeleton } from './skeleton';
 import { buildBody } from './body';
 import { buildFace } from './face';
 import { buildHair } from './hair';
-import { buildOutfit } from './outfit';
+import { buildOutfit, outfitCover } from './outfit';
+import { getBase } from './base';
+import { baseBodyMesh, MeshFaceSurface, shapeBase } from './shape';
 import type { MeshData } from './geom';
 import { mix, type MaterialDef } from './materials';
 import { addBodyColliders, Rig } from './rig';
@@ -18,19 +20,28 @@ export interface AvatarModel {
   materials: Record<string, MaterialDef>;
   /** 흔들리는 뼈와 충돌 구 */
   rig: Rig;
+  /** 기본 모델을 만든 사람 표시 (CC BY) */
+  credit?: string;
 }
 
 export function buildAvatar(spec: AvatarSpec): AvatarModel {
-  const sk = buildSkeleton(spec.body, spec.face);
+  const base = getBase();
+  const shaped = base ? shapeBase(spec, base) : null;
+  const sk = shaped ? shaped.sk : buildSkeleton(spec.body, spec.face);
+  if (shaped && base) sk.d.surf = new MeshFaceSurface(shaped, base);
   const rig = new Rig(sk);
   addBodyColliders(rig, torsoDims(sk), profile);
   const parts: MeshData[] = [];
   const materials: Record<string, MaterialDef> = {
     skin: { color: spec.body.skin, shade: mix(spec.body.skin, '#d98a8a', 0.35), outline: 0.0016, outlineColor: mix(spec.body.skin, '#5a2a2a', 0.6) },
   };
-  const body = buildBody(sk);
-  body.computeNormals();
-  parts.push(body);
+  if (shaped) {
+    parts.push(baseBodyMesh(shaped, outfitCover(sk, spec)));
+  } else {
+    const body = buildBody(sk);
+    body.computeNormals();
+    parts.push(body);
+  }
   const face = buildFace(sk, spec.face, spec.body.skin, spec.hair.color);
   parts.push(...face.meshes);
   Object.assign(materials, face.materials);
@@ -49,7 +60,8 @@ export function buildAvatar(spec: AvatarSpec): AvatarModel {
     if (m) m.append(p);
     else merged.set(p.material, p);
   }
-  return { spec, skeleton: sk, meshes: [...merged.values()], materials, rig };
+  const credit = base ? `Base body: "${base.credit.title}" by ${base.credit.author}, ${base.credit.license} (${base.credit.source}). ${base.credit.changes}.` : undefined;
+  return { spec, skeleton: sk, meshes: [...merged.values()], materials, rig, credit };
 }
 
 export function triangleCount(m: AvatarModel): number {

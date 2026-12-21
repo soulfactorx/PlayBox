@@ -66,3 +66,4 @@ PlayBox는 한 사람의 개인 게임 스튜디오다. 주인은 게임 개발 
 - 주인은 한국어를 쓰고 개발 용어를 모른다. 결과는 "폰에서 무엇을 해 보면 되는지"로 설명한다.
 - 플레이 피드백은 `docs/playtest.md` 양식처럼 FPS, 조작감, 버그, 바라는 점으로 받는다.
 - 캐릭터 공방 부품 규칙: `games/workshop/PARTS-RULES.md` (기준 몸 하나, 이음매, 층, 공유 모프, MToon 화풍, 색 마스크). 2026-12-21 주인 결정: 사람이 만든 애니풍 기본 모델로 바꾸고 이 규칙으로 부품을 만든다.
+- 공방 기본 모델: `tools/base-model/build.sh`(bpy 5.3.1 + numpy)로 원본 GLB → `games/workshop/public/assets/base/female.json/.bin`. 모프는 `tools/base-model/morphs.py`, 공방 쪽은 `avatar/base.ts`(읽기)·`avatar/shape.ts`(모프 섞기, 뼈 길이, 잰 값). CC BY 4.0이라 .vrm 메타와 CREDITS에 만든 사람 표시를 지킨다.

@@ -3,6 +3,7 @@
 // 눈 깜빡임은 눈 모양을 아래 눈꺼풀 선으로 눌러 모으는 모프로 만든다.
 import { boneIndex as bi, type Skeleton, type Vec3 } from './skeleton';
 import { FaceSurface } from './body';
+import type { HeightField } from './skeleton';
 import { clamp, lerp, MeshData, type Weights } from './geom';
 import type { FaceSpec } from './spec';
 import { darken, lighten, mix, type MaterialDef } from './materials';
@@ -56,7 +57,7 @@ const ccw = (p: P2[]): P2[] => {
 class FaceBuilder {
   meshes = new Map<string, MeshData>();
   constructor(
-    private surf: FaceSurface,
+    private surf: HeightField,
     private base: number,
     private step: number,
   ) {}
@@ -177,7 +178,7 @@ export interface FaceResult {
 
 export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: string): FaceResult {
   const d = sk.d;
-  const surf = new FaceSurface(sk);
+  const surf = d.surf ?? new FaceSurface(sk);
   const ry = d.headR[1];
   const hc = d.headC;
   const fb = new FaceBuilder(surf, d.headH * 0.0035, d.headH * 0.0022);
@@ -352,7 +353,7 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
   }
 
   // 코: 작은 그림자 점
-  const ny = d.headC[1] - ry * (0.42 - 0.08 * g('noseY')) * d.lowerY;
+  const ny = d.lm ? d.lm.noseY : d.headC[1] - ry * (0.42 - 0.08 * g('noseY')) * d.lowerY;
   const nt = 1 + 0.5 * g('noseTip');
   const nw = 1 + 0.4 * g('noseWidth');
   switch (f.noseStyle ?? 'shadow') {
@@ -370,7 +371,7 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
   }
 
   // 입
-  const my = hc[1] - ry * lerp(0.6, 0.56, d.slim) * d.lowerY + clamp(f.mouthHeight ?? 0, -1, 1) * W * 0.35;
+  const my = (d.lm ? d.lm.mouthY : hc[1] - ry * lerp(0.6, 0.56, d.slim) * d.lowerY) + clamp(f.mouthHeight ?? 0, -1, 1) * W * 0.35;
   const mw = W * 0.55 * clamp(f.mouthSize ?? 1, 0.5, 1.6);
   const mouthMorph: Morphs = {
     happy: (x, y) => [x * 1.15, my - (my - y) * 1.6 - W * 0.02],
@@ -431,6 +432,12 @@ export function eyeLayout(sk: Skeleton, f: FaceSpec): { W: number; ex: number; e
   const d = sk.d;
   const [rx, ry] = d.headR;
   const big = clamp(f.eyeSize, 0.6, 1.5) * lerp(1.18, 1, d.slim);
+  if (d.lm) {
+    const W = d.lm.eyeW * big;
+    const ex = d.lm.eyeX * clamp(f.eyeGap, 0.8, 1.2) + (W - d.lm.eyeW) * 0.35;
+    const ey = d.lm.eyeY + clamp(f.eyeHeight, -1, 1) * ry * 0.06;
+    return { W, ex, ey };
+  }
   const W = rx * 0.235 * big;
   const ex = rx * lerp(0.36, 0.38, d.slim) * clamp(f.eyeGap, 0.8, 1.2) + (W - rx * 0.235) * 0.45;
   const ey = d.headC[1] - ry * 0.17 + clamp(f.eyeHeight, -1, 1) * ry * 0.06;
