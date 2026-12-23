@@ -3,11 +3,13 @@ import { buildSkeleton, type Skeleton } from './skeleton';
 import { buildBody } from './body';
 import { buildFace } from './face';
 import { buildHair } from './hair';
-import { buildOutfit, outfitCover } from './outfit';
+import { buildOutfit } from './outfit';
+import { buildClothes } from './clothes';
 import { getBase } from './base';
 import { baseBodyMesh, MeshFaceSurface, shapeBase } from './shape';
-import type { MeshData } from './geom';
-import { mix, type MaterialDef } from './materials';
+import { MeshData } from './geom';
+import type { MaterialDef } from './materials';
+import { finishSkin, skinMaterial } from './skin';
 import { addBodyColliders, Rig } from './rig';
 import { profile, torsoDims } from './body';
 import type { AvatarSpec } from './spec';
@@ -32,23 +34,20 @@ export function buildAvatar(spec: AvatarSpec): AvatarModel {
   const rig = new Rig(sk);
   addBodyColliders(rig, torsoDims(sk), profile);
   const parts: MeshData[] = [];
-  const materials: Record<string, MaterialDef> = {
-    skin: { color: spec.body.skin, shade: mix(spec.body.skin, '#d98a8a', 0.35), outline: 0.0016, outlineColor: mix(spec.body.skin, '#5a2a2a', 0.6) },
-  };
-  if (shaped) {
-    parts.push(baseBodyMesh(shaped, outfitCover(sk, spec)));
-  } else {
-    const body = buildBody(sk);
-    body.computeNormals();
-    parts.push(body);
-  }
+  const materials: Record<string, MaterialDef> = {};
+  const clothes = shaped ? buildClothes(shaped, spec, rig) : null;
+  const body = shaped && clothes ? baseBodyMesh(shaped, clothes.hidden) : buildBody(sk);
+  if (!shaped) body.computeNormals();
+  finishSkin(body, sk);
+  parts.push(body);
   const face = buildFace(sk, spec.face, spec.body.skin, spec.hair.color);
   parts.push(...face.meshes);
   Object.assign(materials, face.materials);
   const hair = buildHair(sk, spec.hair, rig);
   parts.push(...hair.meshes);
   Object.assign(materials, hair.materials);
-  const outfit = buildOutfit(sk, spec, rig);
+  materials.skin = skinMaterial(sk, spec.body.skin, face, hair.meshes);
+  const outfit = clothes ?? buildOutfit(sk, spec, rig);
   parts.push(...outfit.meshes);
   Object.assign(materials, outfit.materials);
 
@@ -56,9 +55,10 @@ export function buildAvatar(spec: AvatarSpec): AvatarModel {
   const merged = new Map<string, MeshData>();
   for (const p of parts) {
     if (!p.triCount) continue;
-    const m = merged.get(p.material);
-    if (m) m.append(p);
-    else merged.set(p.material, p);
+    let m = merged.get(p.material);
+    // 옷은 다음에도 다시 쓰므로 원본에 덧붙이지 않는다
+    if (!m) merged.set(p.material, (m = new MeshData(p.name, p.material)));
+    m.append(p);
   }
   const credit = base ? `Base body: "${base.credit.title}" by ${base.credit.author}, ${base.credit.license} (${base.credit.source}). ${base.credit.changes}.` : undefined;
   return { spec, skeleton: sk, meshes: [...merged.values()], materials, rig, credit };

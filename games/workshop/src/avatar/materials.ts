@@ -1,5 +1,7 @@
 // 재질(색) 정의와 색 계산 도구. 색은 '#rrggbb' (sRGB) 문자열로 다룬다.
 
+import type { TexImage } from './texture';
+
 export interface MaterialDef {
   /** 밝은 쪽 색 */
   color: string;
@@ -11,6 +13,14 @@ export interface MaterialDef {
   outline?: number;
   /** 외곽선 색 (없으면 color를 어둡게) */
   outlineColor?: string;
+  /** 색에 곱할 그림 (밝은 쪽과 그늘 쪽 모두) */
+  tex?: TexImage;
+  /** 테두리 빛 세기 (기본 1, 0이면 없음) */
+  rim?: number;
+  /** 그늘 경계: -1(거의 다 밝음) ~ 1(거의 다 그늘) 쪽으로 옮기기, 기본 0 */
+  shadeShift?: number;
+  /** 얇은 판처럼 양쪽 면을 다 보이게 */
+  doubleSided?: boolean;
 }
 
 export const DEFAULT_OUTLINE = 0.0022;

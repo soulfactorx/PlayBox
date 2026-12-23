@@ -20,6 +20,34 @@ const CLIPS = { idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' } as c
 export type Pose = 'idle' | 'walk' | 'run' | 'tpose';
 export type Framing = 'full' | 'upper' | 'face';
 
+/**
+ * 서 있는 동작이 게임용이라 다리를 넓게 벌리고 있다. 옷과 몸매를 보기 좋게,
+ * 다리와 골반만 곧게 선 자세 쪽으로 당긴다 (숨 쉬는 움직임은 조금 남는다).
+ */
+function relaxStance(clip: THREE.AnimationClip, ch: Character): void {
+  const h = ch.vrm.humanoid;
+  const rest = new THREE.Quaternion();
+  const q = new THREE.Quaternion();
+  const pull = (name: string, k: number) => {
+    const t = clip.tracks.find((x) => x.name === `${name}.quaternion`);
+    if (!t) return;
+    for (let i = 0; i < t.values.length; i += 4) q.fromArray(t.values, i).slerp(rest, k).toArray(t.values, i);
+  };
+  for (const side of ['left', 'right'] as const) for (const part of ['UpperLeg', 'LowerLeg', 'Foot'] as const) {
+    const b = h.getNormalizedBoneNode(`${side}${part}`);
+    if (b) pull(b.uuid, 0.82);
+  }
+  // 골반이 비스듬히 돌아가 있던 만큼 윗몸도 같이 풀어 준다
+  for (const part of ['hips', 'spine', 'chest', 'upperChest'] as const) {
+    const b = h.getNormalizedBoneNode(part);
+    if (b) pull(b.uuid, 0.7);
+  }
+  const hips = h.getNormalizedBoneNode('hips');
+  const y = h.normalizedRestPose.hips?.position;
+  const p = hips && clip.tracks.find((x) => x.name === `${hips.uuid}.position`);
+  if (p && y) for (let i = 0; i < p.values.length; i++) p.values[i] += (y[i % 3] - p.values[i]) * 0.82;
+}
+
 export class Preview {
   gr!: GameRenderer;
   readonly scene = new THREE.Scene();
@@ -119,6 +147,7 @@ export class Preview {
     if (!this.lib) return;
     try {
       const clips = retargetMotions(this.lib, ch, CLIPS);
+      relaxStance(clips.idle, ch);
       this.anim = new LocomotionAnimator(ch, clips);
     } catch (e) {
       console.warn(e);

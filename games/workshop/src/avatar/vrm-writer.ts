@@ -2,6 +2,7 @@
 // 뼈는 처음 자세에서 회전이 없고(T자), 위치만 있다. 그래서 역바인드 행렬은 위치를 빼 주는 이동 행렬이다.
 import { BONE_NAMES, BONE_PARENT, type BoneName } from './skeleton';
 import type { AvatarModel } from './model';
+import type { TexImage } from './texture';
 import { autoShade, darken, hexToRgb, toLinear, DEFAULT_OUTLINE } from './materials';
 
 export interface ExtraImage {
@@ -105,20 +106,20 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
   const matIndex = new Map<string, number>();
   const textures: Record<string, unknown>[] = [];
   const images: Record<string, unknown>[] = [];
-  const mtoon = (_color: string, shade: string, outline: number, outlineColor: string, flat: boolean) => ({
+  const mtoon = (_color: string, shade: string, outline: number, outlineColor: string, flat: boolean, rim = 1, shift = 0) => ({
     specVersion: '1.0',
     transparentWithZWrite: false,
     renderQueueOffsetNumber: 0,
     shadeColorFactor: lin(shade),
     // 애니풍: 그늘 경계는 또렷하되 살짝 부드럽게, 가장자리에 은은한 테두리 빛(림 라이트)
-    shadingShiftFactor: flat ? 0 : -0.12,
-    shadingToonyFactor: flat ? 1 : 0.86,
+    shadingShiftFactor: flat ? 0 : -0.06 - shift,
+    shadingToonyFactor: flat ? 1 : 0.92,
     giEqualizationFactor: 0.9,
     matcapFactor: [0, 0, 0],
-    parametricRimColorFactor: flat ? [0, 0, 0] : [0.22, 0.2, 0.26],
+    parametricRimColorFactor: flat ? [0, 0, 0] : [0.13 * rim, 0.12 * rim, 0.16 * rim],
     rimLightingMixFactor: 0.6,
-    parametricRimFresnelPowerFactor: 3.5,
-    parametricRimLiftFactor: flat ? 0 : 0.04,
+    parametricRimFresnelPowerFactor: 4.5,
+    parametricRimLiftFactor: 0,
     outlineWidthMode: outline > 0 ? 'worldCoordinates' : 'none',
     outlineWidthFactor: outline,
     outlineColorFactor: lin(outlineColor),
@@ -127,16 +128,32 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
     uvAnimationScrollYSpeedFactor: 0,
     uvAnimationRotationSpeedFactor: 0,
   });
+  const texOf = new Map<string, number>();
+  const texture = (t: TexImage): number => {
+    let i = texOf.get(t.key);
+    if (i === undefined) {
+      images.push({ bufferView: pushView(t.bytes), mimeType: 'image/png' });
+      i = textures.push({ source: images.length - 1, sampler: t.clamp ? 1 : 0 }) - 1;
+      texOf.set(t.key, i);
+    }
+    return i;
+  };
+  const used = new Set(model.meshes.filter((m) => m.triCount).map((m) => m.material));
   for (const [key, def] of Object.entries(model.materials)) {
+    if (!used.has(key)) continue;
+    const map = def.tex ? { index: texture(def.tex) } : null;
     const outline = def.outline ?? DEFAULT_OUTLINE;
     matIndex.set(key, materials.length);
     materials.push({
       name: key,
-      pbrMetallicRoughness: { baseColorFactor: [...lin(def.color), 1], metallicFactor: 0, roughnessFactor: 1 },
-      doubleSided: false,
+      pbrMetallicRoughness: { baseColorFactor: [...lin(def.color), 1], metallicFactor: 0, roughnessFactor: 1, ...(map ? { baseColorTexture: map } : {}) },
+      doubleSided: !!def.doubleSided,
       alphaMode: 'OPAQUE',
       extensions: {
-        VRMC_materials_mtoon: mtoon(def.color, def.flat ? def.color : (def.shade ?? autoShade(def.color)), outline, def.outlineColor ?? darken(def.color, 0.65), !!def.flat),
+        VRMC_materials_mtoon: {
+          ...mtoon(def.color, def.flat ? def.color : (def.shade ?? autoShade(def.color)), outline, def.outlineColor ?? darken(def.color, 0.65), !!def.flat, def.rim ?? 1, def.shadeShift ?? 0),
+          ...(map ? { shadeMultiplyTexture: map } : {}),
+        },
       },
     });
   }
@@ -158,6 +175,7 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
       NORMAL: accessor(nrm, 'VEC3', 34962),
       JOINTS_0: accessor(jn, 'VEC4', 34962),
       WEIGHTS_0: accessor(wt, 'VEC4', 34962),
+      ...(model.materials[m.material]?.tex ? { TEXCOORD_0: accessor(new Float32Array(m.uv), 'VEC2', 34962) } : {}),
     };
     const morphs = m.morphs();
     const prim: Record<string, unknown> = { attributes, indices: accessor(idx, 'SCALAR', 34963), material: matIndex.get(m.material) ?? 0, mode: 4 };
@@ -201,7 +219,7 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
     };
     if (ex.image && ex.uvs) {
       images.push({ bufferView: pushView(ex.image.bytes), mimeType: ex.image.mime });
-      textures.push({ source: images.length - 1 });
+      textures.push({ source: images.length - 1, sampler: 0 });
       const tex = { index: textures.length - 1 };
       (mat.pbrMetallicRoughness as Record<string, unknown>).baseColorTexture = tex;
       (mat.extensions as { VRMC_materials_mtoon: Record<string, unknown> }).VRMC_materials_mtoon.shadeMultiplyTexture = tex;
@@ -282,8 +300,10 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
   if (images.length) {
     json.images = images;
     json.textures = textures;
-    json.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
-    for (const t of textures) (t as Record<string, unknown>).sampler = 0;
+    json.samplers = [
+      { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
+      { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 },
+    ];
   }
 
   // ---------- GLB로 묶기 ----------

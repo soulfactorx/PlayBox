@@ -41,6 +41,17 @@ export class MeshData {
     return this.count - 1;
   }
 
+  /** 이미 합이 1로 맞춰진 가중치 네 개를 그대로 쓰는 빠른 길 */
+  vertRaw(x: number, y: number, z: number, J: ArrayLike<number>, W: ArrayLike<number>, at: number, uv?: [number, number]): number {
+    this.pos.push(x, y, z);
+    this.uv.push(uv ? uv[0] : 0, uv ? uv[1] : 0);
+    for (let k = 0; k < 4; k++) {
+      this.joints.push(J[at + k]);
+      this.weights.push(W[at + k]);
+    }
+    return this.count - 1;
+  }
+
   tri(a: number, b: number, c: number): void {
     this.idx.push(a, b, c);
   }
@@ -123,11 +134,8 @@ export class MeshData {
   /** 다른 MeshData를 이 안에 합친다 (같은 재질끼리 묶어 그리기 횟수를 줄인다). */
   append(o: MeshData): void {
     const base = this.count;
-    this.pos.push(...o.pos);
-    this.nrm.push(...o.nrm);
-    this.uv.push(...o.uv);
-    this.joints.push(...o.joints);
-    this.weights.push(...o.weights);
+    // 큰 메시도 안전하게 (push(...배열)은 인자 수 제한에 걸린다)
+    for (const k of ['pos', 'nrm', 'uv', 'joints', 'weights'] as const) for (const v of o[k]) this[k].push(v);
     for (const i of o.idx) this.idx.push(i + base);
     const names = new Set([...this.morph.keys(), ...o.morph.keys()]);
     for (const n of names) {

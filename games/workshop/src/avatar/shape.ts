@@ -2,7 +2,7 @@
 //  1) 모프: 얼굴형·코·귀·가슴·허리처럼 미리 만들어 둔 모양을 섞는다.
 //  2) 뼈 길이: 키, 등신, 다리·팔·몸통 길이, 손발 크기는 뼈를 늘이고 줄여서 바꾼다.
 //  3) 잰 값: 바뀐 몸에서 머리 크기, 허리 높이, 다리 굵기 등을 재서 머리카락·옷·얼굴 그림이 맞춰 붙게 한다.
-import { BONE_NAMES, BONE_PARENT, type BodyDims, type BoneName, type FaceMarks, type Skeleton, type Vec3 } from './skeleton';
+import { boneIndex, BONE_NAMES, BONE_PARENT, type BodyDims, type BoneName, type FaceMarks, type Skeleton, type Vec3 } from './skeleton';
 import type { BaseData } from './base';
 import type { AvatarSpec } from './spec';
 import { sv } from './sculpt';
@@ -215,6 +215,7 @@ function measure(spec: AvatarSpec, base: BaseData, P: Float32Array, pos: Record<
   const n = base.count;
   const bi = (names: BoneName[]) => new Set(names.map((b) => BONE_NAMES.indexOf(b)));
   const TORSO = bi(['hips', 'spine', 'chest', 'upperChest']);
+  const CLAV = bi(['leftShoulder', 'rightShoulder']);
   const NECK = bi(['neck']);
   const L = base.landmarks;
   const H = clamp(spec.body.height, 0.8, 2.1);
@@ -222,7 +223,7 @@ function measure(spec: AvatarSpec, base: BaseData, P: Float32Array, pos: Record<
 
   // 몸통 단면 (몸통 뼈 위주 꼭짓점만)
   const torsoIdx: number[] = [];
-  for (let i = 0; i < n; i++) if (boneW(base, i, TORSO) + boneW(base, i, NECK) * 0.6 > 0.55) torsoIdx.push(i);
+  for (let i = 0; i < n; i++) if (boneW(base, i, TORSO) + boneW(base, i, CLAV) + boneW(base, i, NECK) * 0.6 > 0.55) torsoIdx.push(i);
   const sliceT = (y: number, band: number) => {
     let hx = 0, zf = -Infinity, zb = Infinity, cnt = 0;
     for (const i of torsoIdx) {
@@ -483,7 +484,12 @@ export function baseBodyMesh(sh: Shaped, hide: ((p: Vec3) => boolean) | null): M
   const m = new MeshData('body', 'skin');
   const n = sh.pos.length / 3;
   const hidden = new Uint8Array(n);
-  if (hide) for (let i = 0; i < n; i++) hidden[i] = hide([sh.pos[i * 3], sh.pos[i * 3 + 1], sh.pos[i * 3 + 2]]) ? 1 : 0;
+  if (hide) for (let i = 0; i < n; i++) {
+    // 머리는 절대 지우지 않는다
+    let h = 0;
+    for (let k = 0; k < 4; k++) if (sh.joints[i * 4 + k] === boneIndex('head')) h += sh.weights[i * 4 + k];
+    if (h <= 0.6) hidden[i] = hide([sh.pos[i * 3], sh.pos[i * 3 + 1], sh.pos[i * 3 + 2]]) ? 1 : 0;
+  }
   const remap = new Int32Array(n).fill(-1);
   const I = sh.idx;
   const use = (v: number) => {

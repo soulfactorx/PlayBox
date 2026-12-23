@@ -300,10 +300,25 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = nu
     void s;
   }
 
+  buildAccessories(sk, spec, M);
+
+  const list = [...meshes.values()].filter((m) => m.triCount > 0);
+  for (const m of list) m.computeNormals();
+  return { meshes: list, materials: mats };
+}
+
+/** 옷 재질 하나를 정하고 메시를 돌려주는 함수 */
+export type ClothMesh = (key: string, color: string, outline?: number) => MeshData;
+
+/** 머리·목 소품 */
+export function buildAccessories(sk: Skeleton, spec: AvatarSpec, M: ClothMesh): void {
+  const o = spec.outfit;
+  const d = sk.d;
+  const ws = d.ws;
   // ---------- 머리 소품 ----------
   const head = d.headC;
   const [rx, ry, rz] = d.headR;
-  const hairK = 1.05 + 0.05 * clamp(spec.hair.volume, 0, 1) + 0.03;
+  const hairK = 1.05 + 0.05 * clamp(spec.hair.volume, 0, 1) + 0.075;
   const onHead = (az: number, el: number, k = hairK): Vec3 => [
     head[0] + rx * k * Math.cos(el) * Math.sin(az),
     head[1] + ry * k * Math.sin(el),
@@ -322,7 +337,7 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = nu
       const path: Vec3[] = [];
       for (let i = 0; i <= 16; i++) {
         const az = lerp(-1.75, 1.75, i / 16);
-        path.push(onHead(az, lerp(0.55, 1.05, Math.sin((Math.PI * i) / 16)) * 1, hairK - 0.01));
+        path.push(onHead(az, lerp(0.4, 1.12, Math.sin((Math.PI * i) / 16)), hairK + 0.012));
       }
       const fr = frames(path, [0, 1, 0.3]);
       sweep(m, path.map((c, i) => ({ c, a: fr[i].a, b: fr[i].b, r1: rx * 0.07, r2: rx * 0.025, w: HW })), { segs: 8, capStart: true, capEnd: true });
@@ -332,7 +347,7 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = nu
       const m = acc();
       const inner = M('earIn', lighten(mix(o.headColor, '#ffb6c1', 0.5), 0.2), 0);
       for (const s of [1, -1]) {
-        const base = onHead(s * 0.62, 0.95, hairK - 0.04);
+        const base = onHead(s * 0.62, 0.95, hairK - 0.07);
         const up = norm([s * 0.35, 1, -0.05]);
         const pts: Vec3[] = [];
         for (let i = 0; i <= 6; i++) pts.push(add(base, mul(up, (i / 6) * rx * 0.55)));
@@ -378,11 +393,34 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = nu
     }
     case 'beret': {
       const m = acc();
-      const c = onHead(0.3, 1.15, hairK - 0.02);
-      latLong(m, (u, v) => {
-        const ph = u * Math.PI * 2, th = -Math.PI / 2 + Math.PI * v;
-        return [c[0] + rx * 0.95 * Math.cos(th) * Math.sin(ph) + 0.02, c[1] + ry * 0.22 * Math.sin(th) + 0.01, c[2] + rz * 0.9 * Math.cos(th) * Math.cos(ph) - 0.01];
-      }, 24, 10, () => HW);
+      // 옆으로 살짝 기울여 눌러쓴 모양: 띠 → 볼록하게 넘친 천 → 납작한 정수리
+      const tz = -0.2, tx = -0.16;
+      const place = (az: number, el: number, k: number): Vec3 => {
+        let x = k * Math.cos(el) * Math.sin(az), y = k * Math.sin(el), z = k * 1.03 * Math.cos(el) * Math.cos(az);
+        [x, y] = [x * Math.cos(tz) - y * Math.sin(tz), x * Math.sin(tz) + y * Math.cos(tz)];
+        [y, z] = [y * Math.cos(tx) - z * Math.sin(tx), y * Math.sin(tx) + z * Math.cos(tx)];
+        return [head[0] + rx * x, head[1] + ry * y, head[2] + rz * z];
+      };
+      // [위도, 거리]: 거리는 머리카락 겉에서 더 띄우는 정도
+      const prof: [number, number][] = [[0.62, -0.05], [0.63, 0.035], [0.7, 0.045], [0.72, 0.07], [0.7, 0.17], [0.76, 0.24], [0.88, 0.255], [1.04, 0.22], [1.22, 0.175], [1.4, 0.15], [Math.PI / 2, 0.145]];
+      const nu = 40;
+      const st = m.count, t0 = m.triCount;
+      for (const [el, k] of prof) for (let i = 0; i < nu; i++) {
+        const az = (i / nu) * Math.PI * 2;
+        // 오른쪽 뒤로 더 늘어진다
+        const sag = Math.max(0, k - 0.045) * 0.55 * Math.cos(az - 1.9);
+        const fold = Math.max(0, k - 0.05) * 0.06 * Math.sin(az * 9);
+        m.vert(place(az, el - Math.max(0, sag) * 0.6, hairK + k + sag + fold), HW);
+      }
+      for (let r = 0; r + 1 < prof.length; r++) for (let i = 0; i < nu; i++) {
+        const p = st + r * nu + i, q = st + r * nu + ((i + 1) % nu);
+        m.tri(p, q, q + nu);
+        m.tri(p, q + nu, p + nu);
+      }
+      m.orientOutward(t0, m.triCount, head);
+      const top = place(0, Math.PI / 2, hairK + 0.13), tip = place(0.6, Math.PI / 2 - 0.05, hairK + 0.3);
+      const fr = frames([top, tip], [0, 0, 1]);
+      sweep(m, [top, tip].map((c, i) => ({ c, a: fr[i].a, b: fr[i].b, r1: rx * 0.035, r2: rx * 0.035, w: HW })), { segs: 8, capEnd: true });
       break;
     }
   }
@@ -407,16 +445,12 @@ export function buildOutfit(sk: Skeleton, spec: AvatarSpec, rig: Rig | null = nu
       sweep(m, tail.map((c, i) => ({ c, a: ft[i].a, b: ft[i].b, r1: 0.03 * ws, r2: 0.007 * ws, w: [[bi('upperChest'), 1]] as Weights })), { segs: 8, capStart: true, capEnd: true });
     }
   }
-
-  const list = [...meshes.values()].filter((m) => m.triCount > 0);
-  for (const m of list) m.computeNormals();
-  return { meshes: list, materials: mats };
 }
 
 const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
 /** 나비 리본: 매듭 + 양쪽 고리 + 늘어진 끈 */
-function ribbon(m: MeshData, c: Vec3, facing: Vec3, size: number, w: Weights): void {
+export function ribbon(m: MeshData, c: Vec3, facing: Vec3, size: number, w: Weights): void {
   const f = norm(facing);
   const side = norm(Math.abs(f[1]) < 0.9 ? cross([0, 1, 0], f) : cross([1, 0, 0], f));
   const up = cross(f, side);

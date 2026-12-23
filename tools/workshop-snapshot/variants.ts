@@ -57,4 +57,25 @@ export const VARIANTS: Record<string, () => AvatarSpec> = {
     s.face.iris = '#7a3fb8';
     s.outfit = { ...s.outfit, top: 'long', topColor: '#7a2338', accentColor: '#e8d9b0', bottom: 'long-skirt', bottomColor: '#3a1420', head: 'headband', headColor: '#e8d9b0' };
   }),
+  tank: v((s) => {
+    s.hair = { ...s.hair, bangs: 'long', back: 'wavy', tail: 'none', side: 'curl', color: '#c98a4a', length: 0.8, ahoge: 'none' };
+    s.face = { ...s.face, eyeStyle: 'droopy', iris: '#8a5a3c', mouth: 'open' };
+    s.outfit = { ...s.outfit, top: 'tank', topColor: '#d94a6a', accentColor: '#f4f5f8', bottom: 'mini', bottomColor: '#22232a', legwear: 'tights', legwearColor: '#22232a', shoes: 'long-boots', shoesColor: '#8a5a3c', head: 'beret', headColor: '#7a2338', neck: 'scarf' };
+  }),
+  sandal: v((s) => {
+    s.hair = { ...s.hair, bangs: 'side', back: 'short', tail: 'braid', side: 'short', color: '#4ab08a', ahoge: 'two' };
+    s.face = { ...s.face, eyeStyle: 'sleepy', iris: '#d89a2a', mouth: 'cat' };
+    s.body.skin = '#d29a72';
+    s.outfit = { ...s.outfit, top: 'dress', topColor: '#f3c34a', accentColor: '#4ab08a', bottom: 'long-skirt', legwear: 'none', shoes: 'sandals', shoesColor: '#8a5a3c', head: 'hairpin', headColor: '#ffffff' };
+  }),
+  bun: v((s) => {
+    s.hair = { ...s.hair, bangs: 'parted', back: 'short', tail: 'bun', side: 'short', color: '#f4f1ec', ahoge: 'none' };
+    s.face = { ...s.face, eyeStyle: 'sharp', iris: '#c83a3a', mouth: 'small', brow: 'straight' };
+    s.outfit = { ...s.outfit, top: 'hoodie', topColor: '#22232a', accentColor: '#d94a6a', bottom: 'pants', bottomColor: '#9aa0ad', legwear: 'socks', shoes: 'sneakers', shoesColor: '#f4f5f8', head: 'none' };
+  }),
+  low: v((s) => {
+    s.hair = { ...s.hair, bangs: 'straight', back: 'bob', tail: 'double-bun', side: 'long', color: '#58b8e0', length: 0.25 };
+    s.face = { ...s.face, eyeStyle: 'cat', iris: '#e8c84a' };
+    s.outfit = { ...s.outfit, top: 'tee', topColor: '#8a5ad8', accentColor: '#f3c34a', bottom: 'pleated', bottomColor: '#f4f5f8', legwear: 'thigh', shoes: 'loafers', shoesColor: '#22232a' };
+  }),
 };
