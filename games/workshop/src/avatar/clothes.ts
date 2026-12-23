@@ -280,7 +280,7 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
   const belowNeck: Field = (p) => nk + 0.03 * ws - p[1] + Math.max(0, Math.abs(p[0]) - ua * 0.75) * 3;
   const vee = (depth: number, half: number): Field => (p) => {
     const y0 = nk - depth * ws;
-    return (y0 + (Math.abs(p[0]) / (half * ws)) * (depth - 0.008) * ws - p[1]) * 0.5 + Math.max(0, zn + 0.022 * ws - p[2]) * 2.2;
+    return (y0 + (Math.abs(p[0]) / (half * ws)) * (depth - 0.008) * ws - p[1]) * 0.5 + Math.max(0, zn + 0.03 * ws - p[2]) * 1.0;
   };
   const neckF: Field[] =
     o.top === 'sailor' ? [round(0.053, 0.07, 0.06), vee(0.121, 0.057)]
@@ -396,8 +396,8 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
       const wb = lerp(d.chestHalf * 0.9, w, smooth(yS - 0.1 * ws, yS - 0.02 * ws, p[1]));
       if (p[2] < zn - 0.004) return Math.min(wb - ax, p[1] - yB);
       const t = clamp((p[1] - yV) / (yS - yV), 0, 1);
-      const back = smooth(zn + 0.045 * ws, zn - 0.004, p[2]);
-      const xo = lerp(lerp(0.006 * ws, w, Math.pow(t, 0.8)), wb, back);
+      const back = smooth(zn + 0.075 * ws, zn - 0.004, p[2]);
+      const xo = lerp(lerp(0.006 * ws, w, Math.pow(t, 0.66)), wb, back);
       return Math.min((xo - ax) * lerp(0.72 + 0.28 * smooth(0.8, 1, t), 1, back), p[1] > yV ? 1 : p[1] - yV);
     };
     const neck2 = [round(0.0505, 0.067, 0.057), vee(0.1145, 0.0535)];
@@ -542,7 +542,7 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
     const y1 = legTo[o.legwear];
     const c = o.legwearColor;
     const inShoe = shoeOpen as Field | null;
-    const f: Field[] = [(p) => y1 - p[1], (p, b) => (inShoe ? 0.02 * ws - inShoe(b, b) : 1)];
+    const f: Field[] = [(p) => y1 - p[1], (_p, b) => (inShoe ? 0.02 * ws - inShoe(b, b) : 1)];
     const region = (p: Vec3) => p[1] < y1 + 0.05;
     T.piece(M('legwear', c, 0.001), T.fit({ offset: 0.0016 * ws, smooth: o.shoes === 'sandals' ? 10 : 2, region }), f, { hem: 0.0014 * ws });
     covers.push({ fields: [(p) => y1 - p[1]], margin: 0.008 * ws });
