@@ -69,14 +69,20 @@ export function skinMaterial(sk: Skeleton, skin: string, face: FaceResult, hair:
   const shade = mix3(rgb(skinShade(skin)), base, 0.24);
   const key = `skin:${face.paintKey}:${hash}:${fr.x0.toFixed(4)},${fr.y0.toFixed(4)},${fr.y1.toFixed(4)},${d.chinY.toFixed(4)}`;
   const mw = TW >> 1, mh = TH >> 1;
-  const tex = cached(key, () =>
-    paint(TW, TH, (u, v) => {
+  const W = face.overlay ? 768 : TW, H = face.overlay ? 1152 : TH;
+  const tex = cached(key, () => {
+    const over = face.overlay?.(fr, W, H);
+    return paint(W, H, (u, v) => {
       // 가장자리는 늘 맨 피부색 (몸 전체가 이 색을 쓴다)
       const edge = Math.min(1, Math.min(u, 1 - u) * 24, Math.min(v, 1 - v) * 24);
       if (edge < 0.06) return base;
       const x = fr.x0 + (fr.x1 - fr.x0) * u;
       const y = fr.y1 - (fr.y1 - fr.y0) * v;
       let c: RGB = face.skinPaint(x, y, base);
+      if (over) {
+        const o = (Math.min(H - 1, (v * H) | 0) * W + Math.min(W - 1, (u * W) | 0)) * 3;
+        if (over[o + 1] < 1) c = [c[0] * over[o], c[1] * over[o + 1], c[2] * over[o + 2]];
+      }
       // 앞머리 그림자
       const mx = u * mw - 0.5, my = v * mh - 0.5;
       const ix = Math.max(0, Math.min(mw - 2, Math.floor(mx))), iy = Math.max(0, Math.min(mh - 2, Math.floor(my)));
@@ -90,7 +96,8 @@ export function skinMaterial(sk: Skeleton, skin: string, face: FaceResult, hair:
         c = mix3(c, shade, k);
       }
       return mix3(base, c, edge);
-    }), true);
+    });
+  }, true);
   // 색은 그림에 다 들어 있으므로 밝은 쪽은 흰색을 곱하고, 그늘 쪽은 비율만 곱한다
   return { color: '#ffffff', shade: '#f4ccc8', tex, outline: 0.0011, outlineColor: mix(skin, '#5a2323', 0.72), rim: 0.6, shadeShift: 0.02 };
 }
@@ -104,6 +111,7 @@ export function finishSkin(m: MeshData, sk: Skeleton): void {
     const x = m.pos[i * 3], y = m.pos[i * 3 + 1], z = m.pos[i * 3 + 2];
     m.uv[i * 2] = Math.min(0.999, Math.max(0.001, (x - fr.x0) / (fr.x1 - fr.x0)));
     m.uv[i * 2 + 1] = Math.min(0.999, Math.max(0.001, (fr.y1 - y) / (fr.y1 - fr.y0)));
+    if (d.smoothFace) continue;
     const inFace = smooth(d.chinY + d.headH * 0.015, d.chinY + d.headH * 0.09, y) * smooth(c[2] - d.headR[2] * 0.2, c[2] + d.headR[2] * 0.45, z) * (1 - smooth(d.headR[0] * 0.93, d.headR[0] * 1.0, Math.abs(x)));
     if (inFace <= 0) continue;
     const s = [(x - c[0]) / d.headR[0], (y - c[1]) / (d.headR[1] * 1.15), (z - c[2]) / d.headR[2]];

@@ -17,6 +17,10 @@ export interface BodySpec {
   skin: string;
   /** 세밀 조정 값 (sculpt.ts의 BODY_SCULPT) */
   sculpt: Record<string, number>;
+  /** 어느 몸으로 만드는지: 기본 모델 또는 사용자가 넣은 anime-body */
+  base: 'basic' | 'anime';
+  /** 직접 적은 둘레 (cm). anime-body 몸에서만 쓴다. 이름은 bust, waist, hip, thigh, calf, neck */
+  tape: Record<string, number>;
 }
 
 export interface FaceSpec {
@@ -147,7 +151,7 @@ export function defaultSpec(): AvatarSpec {
   return {
     version: 1,
     name: '나의 주인공',
-    body: { height: 1.6, heads: 7, masculine: 0, legs: 1, build: 1, bust: 0.35, skin: '#fde3d3', sculpt: {} },
+    body: { height: 1.6, heads: 7, masculine: 0, legs: 1, build: 1, bust: 0.35, skin: '#fde3d3', sculpt: {}, base: 'basic', tape: {} },
     face: {
       eyeStyle: 'round',
       eyeSize: 1,
@@ -212,7 +216,7 @@ export function normalizeSpec(raw: unknown): AvatarSpec {
   return {
     version: 1,
     name: typeof r.name === 'string' && r.name.trim() ? r.name : d.name,
-    body: { ...d.body, ...(r.body ?? {}), sculpt: { ...(r.body?.sculpt ?? {}) } },
+    body: { ...d.body, ...(r.body ?? {}), sculpt: { ...(r.body?.sculpt ?? {}) }, tape: { ...(r.body?.tape ?? {}) } },
     face: { ...d.face, ...(r.face ?? {}), sculpt: { ...(r.face?.sculpt ?? {}) } },
     hair: { ...d.hair, ...(r.hair ?? {}) },
     outfit: { ...d.outfit, ...(r.outfit ?? {}) },

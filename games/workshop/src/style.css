@@ -190,3 +190,6 @@ button { font: inherit; color: inherit; }
 .ws-matrow__color::-webkit-color-swatch-wrapper { padding: 0; opacity: 0; }
 .ws-matrow .ws-chip { min-height: 34px; padding: 0 10px; font-size: 13px; }
 .ws-note { white-space: pre-line; }
+.ws-note a, .ws-steps a { color: #ffb3d1; font-weight: 700; }
+.ws-steps { margin: 6px 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.6; }
+.ws-tape { font-weight: 700; }

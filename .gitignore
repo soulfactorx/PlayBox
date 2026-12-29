@@ -6,3 +6,7 @@ dist-site/
 .DS_Store
 *.log
 shots/
+
+# anime-body 모델 데이터는 저장소에 올리지 않는다 (이용 조건)
+body_gen*.bin
+*.v8

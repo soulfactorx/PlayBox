@@ -169,6 +169,8 @@ export interface FaceResult {
   skinPaint: (x: number, y: number, c: RGB) => RGB;
   /** 위 함수가 쓰는 값들 (그림 기억용 이름) */
   paintKey: string;
+  /** 피부 그림 전체에 곱할 색 (앞에서 본 그림, 있으면) */
+  overlay?: (fr: { x0: number; x1: number; y0: number; y1: number }, w: number, h: number) => Float32Array;
 }
 
 /** 눈알 하나를 그린다: 흰자, 위 눈꺼풀 그늘, 눈동자(테두리·색 번짐·동공·반짝임). 좌표는 눈 반너비를 1로 둔 값. */
@@ -562,6 +564,7 @@ export function buildFace(sk: Skeleton, f: FaceSpec, skin: string, hairColor: st
 /** 눈 위치: 반너비 W, 중심 x(±ex), 높이 ey. 안경 같은 소품도 이걸로 맞춘다. */
 export function eyeLayout(sk: Skeleton, f: FaceSpec): { W: number; ex: number; ey: number } {
   const d = sk.d;
+  if (d.eye) return d.eye;
   const [rx, ry] = d.headR;
   const big = clamp(f.eyeSize, 0.6, 1.5) * lerp(1.18, 1, d.slim);
   if (d.lm) {

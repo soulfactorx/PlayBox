@@ -1,6 +1,7 @@
 // 기본 모델: 사람이 만든 애니풍 몸 하나 (tools/base-model 에서 만든 female.json + female.bin).
 // 꼭짓점, 삼각형, 뼈 가중치, 모프(모양 바꾸기)가 들어 있다. 공방은 이 몸을 모프와 뼈 길이로 바꿔 쓴다.
 import type { BoneName, Vec3 } from './skeleton';
+import type { AnimeBody } from './animebody/gen';
 
 export interface BaseMorph {
   idx: Uint32Array;
@@ -40,6 +41,8 @@ export interface BaseData {
   morphs: Map<string, BaseMorph>;
   landmarks: BaseLandmarks;
   credit: BaseCredit;
+  /** 있으면 모프 대신 치수로 몸을 만든다 (사용자가 넣은 anime-body) */
+  gen?: AnimeBody;
 }
 
 interface BufRec {
@@ -93,6 +96,22 @@ export function parseBase(json: unknown, bin: ArrayBuffer): BaseData {
 }
 
 let current: BaseData | null = null;
+let anime: BaseData | null = null;
+
+/** 사용자가 넣은 anime-body 몸 (없으면 null) */
+export function setAnimeBase(b: BaseData | null): void {
+  anime = b;
+}
+
+export function hasAnimeBase(): boolean {
+  return !!anime;
+}
+
+/** 이 캐릭터가 쓸 몸. anime-body로 만든 캐릭터라도 이 폰에 파일이 없으면 기본 몸으로 보여 준다. */
+export function baseFor(kind: string | undefined): BaseData | null {
+  return kind === 'anime' && anime ? anime : current;
+}
+
 
 export function setBase(b: BaseData | null): void {
   current = b;

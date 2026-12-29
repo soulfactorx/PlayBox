@@ -3,7 +3,10 @@ import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadCharacter } from '@playbox/core';
-import { parseBase, setBase } from './base';
+import { getBase, parseBase, setAnimeBase, setBase } from './base';
+import { convertAnimeBody } from './animebody/convert';
+import { fakeFile, fakePicture } from './animebody/fake-file';
+import { animeBase } from './animebody/use';
 import { buildAvatar } from './model';
 import { defaultSpec } from './spec';
 import { writeVrm } from './vrm-writer';
@@ -28,3 +31,22 @@ it('게임에서 읽힌다: 뼈, 표정, 흔들리는 뼈, 그림이 다 있다'
   });
   expect(maps).toBeGreaterThanOrEqual(3);
 }, 30_000);
+
+it('anime-body 몸으로 만든 것도 읽힌다: 말하는 입 모양과 손가락까지', async () => {
+  setAnimeBase(animeBase(await convertAnimeBody(fakeFile(getBase()!), fakePicture)));
+  try {
+    const s = defaultSpec();
+    s.body.base = 'anime';
+    const ch = await loadCharacter(writeVrm(buildAvatar(s)));
+    for (const e of ['blink', 'blinkLeft', 'happy', 'aa', 'ih', 'ou', 'ee', 'oh']) expect(ch.vrm.expressionManager?.getExpression(e), e).toBeTruthy();
+    expect(ch.vrm.humanoid.getRawBoneNode('leftMiddleProximal')).toBeTruthy();
+    let moved = 0;
+    ch.root.traverse((o) => {
+      const p = (o as unknown as { geometry?: { morphAttributes: Record<string, { array: ArrayLike<number> }[]> } }).geometry?.morphAttributes.position;
+      for (const a of p ?? []) for (let i = 0; i < a.array.length; i++) if (a.array[i]) moved++;
+    });
+    expect(moved).toBeGreaterThan(100);
+  } finally {
+    setAnimeBase(null);
+  }
+}, 60_000);

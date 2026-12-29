@@ -40,6 +40,8 @@ export interface BodyDims {
   headR: Vec3;
   chinY: number;
   neckY: number;
+  /** 목 가운데의 앞뒤 자리 (없으면 목뼈 자리) */
+  neckZ?: number;
   neckR: number;
   /** 어깨 끝 (팔 관절) 높이 */
   shoulderY: number;
@@ -84,6 +86,10 @@ export interface BodyDims {
   torso?: { xs: [number, number][]; zs: [number, number][]; cz: [number, number][] };
   /** 기본 모델 얼굴의 눈·코·입 자리 */
   lm?: FaceMarks;
+  /** 눈 자리 (있으면 얼굴 설정으로 셈하지 않고 이것을 쓴다): 반너비, 중심 x, 높이 */
+  eye?: { W: number; ex: number; ey: number };
+  /** 피부 법선이 이미 얼굴용으로 다듬어져 있는지 */
+  smoothFace?: boolean;
   /** 얼굴 앞면 높이 (그림을 얼굴에 붙일 때) */
   surf?: HeightField;
 }

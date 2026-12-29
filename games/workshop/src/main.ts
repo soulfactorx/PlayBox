@@ -4,7 +4,10 @@ import './style.css';
 import { HERO_KEY, LoadingOverlay, pickFile, showStartError, startLoop, storeGet, storeSet, toast, type SharedHero } from '@playbox/core';
 import { cloneSpec, defaultSpec, normalizeSpec, type AvatarSpec, type CustomPartSpec } from './avatar/spec';
 import { buildAvatar } from './avatar/model';
-import { loadBase } from './avatar/base';
+import { hasAnimeBase, loadBase } from './avatar/base';
+import { AB_FILE, AB_TERMS, AB_URL } from './avatar/animebody/use';
+import { TAPES, type TapeName } from './avatar/animebody/solve';
+import { importBodyFile, openSavedBody, removeBodyFile } from './bodyfile';
 import { writeVrm } from './avatar/vrm-writer';
 import { Preview, type Framing, type Pose } from './preview';
 import { customExtras, importPart, removePart } from './custom';
@@ -37,6 +40,8 @@ const undoStack: string[] = [];
 const redoStack: string[] = [];
 let dragStart: string | null = null;
 let lastVrm: ArrayBuffer | null = null;
+/** 지금 몸을 줄자로 잰 값 (anime-body) */
+let measured: { cm: Record<TapeName, number>; range: Record<TapeName, [number, number]> } | null = null;
 let preview: Preview;
 let panel: HTMLDivElement;
 let undoBtn: HTMLButtonElement;
@@ -57,6 +62,7 @@ async function rebuild(): Promise<void> {
       pending = false;
       const s = cloneSpec(spec);
       const model = buildAvatar(s);
+      showTape(model.tape && model.tapeRange ? { cm: model.tape, range: model.tapeRange } : null);
       const r = await customExtras(s.custom, model.skeleton);
       const failed = r.failed;
       lastVrm = writeVrm(model, { extras: r.extras });
@@ -123,6 +129,88 @@ function afterJump(): void {
 function updateUndo(): void {
   undoBtn.disabled = !undoStack.length;
   redoBtn.disabled = !redoStack.length;
+}
+
+// ---------- 치수 (anime-body) ----------
+const TAPE_LABEL: Record<TapeName, string> = { bust: '가슴둘레', waist: '허리둘레', hip: '엉덩이둘레', thigh: '허벅지', calf: '종아리', neck: '목둘레' };
+let tapeOut: HTMLElement | null = null;
+/** 잰 값이 처음 나오면 치수 칸을 그리고, 그다음부터는 숫자만 바꾼다 */
+function showTape(m: typeof measured): void {
+  const first = !measured !== !m;
+  measured = m;
+  if (first && tab === 'body' && dragStart === null) renderPanel();
+  else if (tapeOut && m) tapeOut.textContent = tapeText(m.cm);
+}
+const tapeText = (cm: Record<TapeName, number>) => `지금 치수 · 가슴 ${cm.bust.toFixed(0)} · 허리 ${cm.waist.toFixed(0)} · 엉덩이 ${cm.hip.toFixed(0)}cm`;
+/** 느낌으로 고치는 슬라이더를 움직이면, 같은 곳에 직접 적은 치수는 지운다 */
+const TAPE_OF: Record<string, TapeName> = { waist: 'waist', hips: 'hip', thigh: 'thigh', calf: 'calf', neckThick: 'neck', chestWidth: 'bust' };
+
+function renderBodyKind(P: HTMLElement): void {
+  const b = spec.body;
+  const s = section(P, '몸 만드는 방식');
+  chips(s, [['basic', '기본 몸'], ['anime', '치수로 만드는 몸']] as ['basic' | 'anime', string][], b.base, (v) => {
+    commit((x) => (x.body.base = v), true);
+  });
+  if (b.base !== 'anime') {
+    s.append(el('p', 'ws-note', '"치수로 만드는 몸"은 anime-body라는 무료 3D 캐릭터 생성 기술을 써요. 눈과 입, 표정, 손가락이 훨씬 자연스럽고, 가슴·허리 둘레를 cm로 정할 수 있어요.'));
+    return;
+  }
+  if (!hasAnimeBase()) {
+    const how = el('ol', 'ws-steps');
+    const one = el('li');
+    const a = el('a', '', '모델 파일 받기 (64MB)');
+    a.href = AB_FILE;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    one.append(a, ': 만든 사람의 공식 주소에서 body_gen.bin이 내려받아져요.');
+    how.append(one, el('li', '', '아래 버튼을 눌러 "다운로드" 폴더의 body_gen.bin을 골라요. 한 번만 하면 돼요.'));
+    s.append(el('p', 'ws-note', '이 폰에 모델 파일이 아직 없어서 지금은 기본 몸으로 보여요. 만든 사람이 파일을 다른 사이트에 올리지 못하게 정해서, 직접 받아 넣어야 해요.'), how);
+    buttons(s, [{ label: '받은 파일 넣기', primary: true, onClick: () => void addBodyFile() }]);
+    s.append(terms());
+    return;
+  }
+  const t = section(P, '치수로 정하기 (cm)', '줄자로 잰 둘레예요');
+  if (measured) {
+    const m = measured;
+    t.append((tapeOut = el('p', 'ws-note ws-tape', tapeText(m.cm))));
+    for (const k of TAPES) {
+      const [lo, hi] = m.range[k];
+      sl(t, TAPE_LABEL[k], Math.ceil(lo * 2) / 2, Math.floor(hi * 2) / 2, () => b.tape[k] ?? m.cm[k], (x, v) => (x.body.tape[k] = v), { step: 0.5, format: (v) => `${v.toFixed(1)}cm` });
+    }
+    if (TAPES.some((k) => b.tape[k])) buttons(t, [{ label: '적은 치수 지우기', onClick: () => commit((x) => (x.body.tape = {}), true) }]);
+  }
+  t.append(terms());
+}
+
+function terms(): HTMLElement {
+  const p = el('p', 'ws-note');
+  const link = (label: string, href: string) => {
+    const a = el('a', '', label);
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    return a;
+  };
+  p.append('3D 모델: ', link('anime-body', AB_URL), ' (', link('모델 데이터 이용 조건 1.1', AB_TERMS), '). 이 몸으로 만든 .vrm에도 같은 조건이 붙어요. 게임이나 영상에 쓰는 것은 자유이고, 출처를 적어야 하고, .vrm 파일을 다른 사람에게 나눠 주거나 올리는 것은 안 돼요.');
+  return p;
+}
+
+async function addBodyFile(): Promise<void> {
+  const file = await pickFile('.bin,application/octet-stream');
+  if (!file) return;
+  const busy = new LoadingOverlay('모델 파일을 읽는 중… (조금 걸려요)');
+  // 안내가 먼저 그려지게 한 박자 쉰다
+  await new Promise((r) => setTimeout(r, 60));
+  try {
+    await importBodyFile(file);
+    toast('넣었어요. 이제 치수로 만드는 몸을 쓸 수 있어요.\n받은 파일은 지워도 괜찮아요.', 5000);
+    await rebuild();
+    renderPanel();
+  } catch (e) {
+    toast(`파일을 넣지 못했어요.\n${e instanceof Error ? e.message : String(e)}`, 6000);
+  } finally {
+    busy.done();
+  }
 }
 
 // ---------- 저장 (폰 안) ----------
@@ -295,7 +383,11 @@ const FACE_NAMED: Partial<Record<FaceRegion, Named[]>> = {
 /** 세밀 조정 슬라이더 하나 */
 function sculptSlider(parent: HTMLElement, d: SculptDef, where: 'face' | 'body'): void {
   const get = () => sv(where === 'face' ? spec.face.sculpt : spec.body.sculpt, d.key);
-  sl(parent, d.label, d.min, d.max, get, (x, v) => ((where === 'face' ? x.face.sculpt : x.body.sculpt)[d.key] = v), {
+  const set = (x: AvatarSpec, v: number) => {
+    (where === 'face' ? x.face.sculpt : x.body.sculpt)[d.key] = v;
+    if (where === 'body' && TAPE_OF[d.key]) delete x.body.tape[TAPE_OF[d.key]];
+  };
+  sl(parent, d.label, d.min, d.max, get, set, {
     ends: d.ends,
     format: d.show === 'pct' ? pct : fmtNum,
     step: (d.max - d.min) / 100,
@@ -316,6 +408,7 @@ function resetFaceRegion(r: FaceRegion): void {
 
 function renderPanel(): void {
   panel.replaceChildren();
+  tapeOut = null;
   const P = panel;
   const h = spec.hair, f = spec.face, b = spec.body, o = spec.outfit;
   switch (tab) {
@@ -382,13 +475,14 @@ function renderPanel(): void {
       break;
     }
     case 'body': {
+      renderBodyKind(P);
       let s = section(P, '몸 비율', '바꾸면 머리 크기와 다리 길이가 같이 바뀌어요');
       sl(s, '등신', 2.5, 8, () => b.heads, (x, v) => (x.body.heads = v), { ends: ['꼬마', '늘씬'], format: (v) => `${v.toFixed(1)}등신`, step: 0.1 });
       sl(s, '키', 1.0, 1.95, () => b.height, (x, v) => (x.body.height = v), { format: (v) => `${Math.round(v * 100)}cm`, step: 0.01 });
       sl(s, '체형', 0, 1, () => b.masculine, (x, v) => (x.body.masculine = v), { ends: ['여성', '남성'], format: pct });
       sl(s, '다리 길이', 0.85, 1.15, () => b.legs, (x, v) => (x.body.legs = v), { format: pct });
-      sl(s, '몸 굵기', 0.8, 1.25, () => b.build, (x, v) => (x.body.build = v), { ends: ['가늘게', '튼튼하게'], format: pct });
-      if (b.masculine < 0.7) sl(s, '가슴', 0, 1, () => b.bust, (x, v) => (x.body.bust = v), { format: pct });
+      sl(s, '몸 굵기', 0.8, 1.25, () => b.build, (x, v) => { x.body.build = v; x.body.tape = {}; }, { ends: ['가늘게', '튼튼하게'], format: pct });
+      if (b.masculine < 0.7) sl(s, '가슴', 0, 1, () => b.bust, (x, v) => { x.body.bust = v; delete x.body.tape.bust; }, { format: pct });
       s = section(P, '피부색');
       swatches(s, O.SKIN_COLORS, b.skin, (c) => commit((x) => (x.body.skin = c)));
       s = section(P, '자세히 고치기', '부위를 고르면 그 부위 조정만 보여요');
@@ -507,6 +601,8 @@ function renderSave(P: HTMLElement): void {
   ]);
   s.append(el('p', 'ws-note', '"게임에서 쓰기"는 웹 게임(바로 플레이)의 주인공을 바로 바꿔요. APK 게임에서는 .vrm을 내려받은 뒤, 게임의 "캐릭터 바꾸기"에서 그 파일을 골라 주세요.'));
 
+  if (spec.body.base === 'anime' && hasAnimeBase()) s.append(terms());
+
   s = section(P, '내 캐릭터', '폰에 저장돼요');
   buttons(s, [
     {
@@ -515,6 +611,7 @@ function renderSave(P: HTMLElement): void {
         await saveNow(true);
         const sp = defaultSpec();
         sp.name = `캐릭터 ${slots.length + 1}`;
+        if (hasAnimeBase()) sp.body.base = 'anime';
         const slot: Slot = { id: newId(), name: sp.name, spec: sp, updatedAt: Date.now() };
         slots.unshift(slot);
         await switchTo(slot.id);
@@ -535,6 +632,7 @@ function renderSave(P: HTMLElement): void {
       label: '처음 모습으로',
       onClick: () => commit((x) => {
         const d = defaultSpec();
+        d.body.base = x.body.base;
         Object.assign(x, { ...d, name: x.name, custom: x.custom });
       }, true),
     },
@@ -571,7 +669,15 @@ function renderSave(P: HTMLElement): void {
     list.append(row);
   }
   s.append(list);
+  if (hasAnimeBase()) buttons(section(P, '치수로 만드는 몸', '이 폰에 모델 파일이 있어요'), [{ label: '모델 파일 빼기', danger: true, onClick: () => void dropBodyFile() }]);
   P.append(el('p', 'ws-note ws-ver', `캐릭터 공방 v${__APP_VERSION__} · 바꾼 내용은 저절로 저장돼요.`));
+}
+
+async function dropBodyFile(): Promise<void> {
+  if (!confirm('이 폰에서 anime-body 모델 파일을 뺄까요? 이 몸으로 만든 캐릭터는 기본 몸으로 보이고, 파일을 다시 넣으면 돌아와요.')) return;
+  await removeBodyFile();
+  await rebuild();
+  renderPanel();
 }
 
 async function saveCharFile(): Promise<void> {
@@ -651,6 +757,7 @@ async function main(): Promise<void> {
     console.error(e);
     toast('기본 모델을 받지 못해서 예전 몸으로 만들어요. 인터넷을 확인하고 다시 열어 주세요.', 6000);
   }
+  await openSavedBody();
   try {
     slots = ((await storeGet<Slot[]>(SLOTS_KEY)) ?? []).map((s) => ({ ...s, spec: normalizeSpec(s.spec) }));
   } catch {

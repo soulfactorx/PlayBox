@@ -66,6 +66,31 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
     return accessors.length - 1;
   };
 
+  /** 표정처럼 일부 점만 움직이는 값: 움직이는 점만 적어 파일을 줄인다 */
+  const sparse = (data: Float32Array): number => {
+    const n = data.length / 3;
+    const at: number[] = [];
+    for (let i = 0; i < n; i++) if (data[i * 3] || data[i * 3 + 1] || data[i * 3 + 2]) at.push(i);
+    if (!at.length || at.length > n * 0.6) return accessor(data, 'VEC3', 34962, true);
+    const idx = n > 65535 ? new Uint32Array(at) : new Uint16Array(at);
+    const val = new Float32Array(at.length * 3);
+    at.forEach((v, i) => val.set(data.subarray(v * 3, v * 3 + 3), i * 3));
+    const min = [0, 0, 0], max = [0, 0, 0];
+    for (let i = 0; i < val.length; i++) {
+      min[i % 3] = Math.min(min[i % 3], val[i]);
+      max[i % 3] = Math.max(max[i % 3], val[i]);
+    }
+    accessors.push({
+      componentType: 5126, count: n, type: 'VEC3', min, max,
+      sparse: {
+        count: at.length,
+        indices: { bufferView: pushView(idx), componentType: idx instanceof Uint32Array ? 5125 : 5123 },
+        values: { bufferView: pushView(val) },
+      },
+    });
+    return accessors.length - 1;
+  };
+
   // ---------- 뼈 노드 ----------
   const sk = model.skeleton;
   const nodes: Record<string, unknown>[] = [];
@@ -161,7 +186,7 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
   // ---------- 메시 ----------
   const meshes: Record<string, unknown>[] = [];
   const meshNodes: number[] = [];
-  const expressionBinds: Record<string, { node: number; index: number; weight: number }[]> = { blink: [], blinkLeft: [], blinkRight: [], happy: [], angry: [], sad: [], surprised: [] };
+  const expressionBinds: Record<string, { node: number; index: number; weight: number }[]> = { blink: [], blinkLeft: [], blinkRight: [], happy: [], angry: [], sad: [], surprised: [], aa: [], ih: [], ou: [], ee: [], oh: [] };
   for (const m of model.meshes) {
     if (!m.triCount) continue;
     const n = m.count;
@@ -179,7 +204,7 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
     };
     const morphs = m.morphs();
     const prim: Record<string, unknown> = { attributes, indices: accessor(idx, 'SCALAR', 34963), material: matIndex.get(m.material) ?? 0, mode: 4 };
-    if (morphs.length) prim.targets = morphs.map((mo) => ({ POSITION: accessor(mo.delta, 'VEC3', 34962, true) }));
+    if (morphs.length) prim.targets = morphs.map((mo) => ({ POSITION: sparse(mo.delta) }));
     const mesh: Record<string, unknown> = { name: m.name, primitives: [prim] };
     if (morphs.length) {
       mesh.weights = morphs.map(() => 0);
@@ -234,9 +259,10 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
   // ---------- VRM 정보 ----------
   const humanBones: Record<string, { node: number }> = {};
   for (const b of BONE_NAMES) humanBones[b] = { node: boneNode.get(b)! };
+  for (const f of rig.fingers) humanBones[f] = { node: nodeOf.get(f)! };
   const preset: Record<string, unknown> = {};
   for (const [k, binds] of Object.entries(expressionBinds)) {
-    if (binds.length) preset[k] = { morphTargetBinds: binds, isBinary: false, overrideBlink: k.startsWith('blink') ? 'none' : 'block', overrideLookAt: 'none', overrideMouth: 'none' };
+    if (binds.length) preset[k] = { morphTargetBinds: binds, isBinary: false, overrideBlink: k.startsWith('blink') || k.length === 2 ? 'none' : 'block', overrideLookAt: 'none', overrideMouth: 'none' };
   }
   const vrm = {
     specVersion: '1.0',
@@ -255,7 +281,7 @@ export function writeVrm(model: AvatarModel, opts: WriteOptions = {}): ArrayBuff
       creditNotation: model.credit ? 'required' : 'unnecessary',
       allowRedistribution: false,
       modification: 'allowModification',
-      otherLicenseUrl: '',
+      otherLicenseUrl: model.terms ?? '',
     },
     humanoid: { humanBones },
     firstPerson: { meshAnnotations: [] },

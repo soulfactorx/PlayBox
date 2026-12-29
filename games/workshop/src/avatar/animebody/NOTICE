@@ -1,0 +1,7 @@
+anime-body
+Copyright 2026 The anime-body authors
+https://github.com/aigamedev916/anime-body
+
+The code is licensed under the Apache License, Version 2.0 (LICENSE).
+The generation data body_gen.bin, the models made with it and the sample
+clothes clothes.glb are not covered by that license. They have their own terms (LICENSE-MODEL.md).

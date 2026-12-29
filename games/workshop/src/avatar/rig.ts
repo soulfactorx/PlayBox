@@ -32,6 +32,8 @@ export interface Collider {
 
 export class Rig {
   extra: ExtraBone[] = [];
+  /** 추가 뼈 가운데 손가락 (VRM 사람 뼈로도 적는다) */
+  fingers: string[] = [];
   springs: SpringChain[] = [];
   colliders: Collider[] = [];
 
@@ -76,6 +78,12 @@ export class Rig {
       }
       return [[idx[fracs.length - 2], 1]];
     };
+  }
+
+  /** 흔들리지 않는 추가 뼈 (손가락) */
+  fixed(name: string, parent: string, pos: Vec3): void {
+    this.extra.push({ name, parent, pos });
+    this.fingers.push(name);
   }
 
   collider(c: Collider): void {

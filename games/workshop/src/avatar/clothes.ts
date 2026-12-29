@@ -242,7 +242,7 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
   const ua = Math.abs(sk.pos.leftUpperArm[0]);
   const la = Math.abs(sk.pos.leftLowerArm[0]);
   const hd = Math.abs(sk.pos.leftHand[0]);
-  const zn = sk.pos.neck[2];
+  const zn = d.neckZ ?? sk.pos.neck[2];
   const knee = sk.pos.leftLowerLeg[1];
   const ankle = sk.pos.leftFoot[1];
   const hipJ = sk.pos.leftUpperLeg[1];
@@ -280,7 +280,7 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
   const belowNeck: Field = (p) => nk + 0.03 * ws - p[1] + Math.max(0, Math.abs(p[0]) - ua * 0.75) * 3;
   const vee = (depth: number, half: number): Field => (p) => {
     const y0 = nk - depth * ws;
-    return (y0 + (Math.abs(p[0]) / (half * ws)) * (depth - 0.008) * ws - p[1]) * 0.5 + Math.max(0, zn + 0.03 * ws - p[2]) * 1.0;
+    return (y0 + (Math.abs(p[0]) / (half * ws)) * (depth - 0.008) * ws - p[1]) * 0.5 + Math.max(0, zn + (d.neckZ === undefined ? 0.03 : 0.004) * ws - p[2]) * 1.0;
   };
   const neckF: Field[] =
     o.top === 'sailor' ? [round(0.053, 0.07, 0.06), vee(0.121, 0.057)]
@@ -359,7 +359,7 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
   const P = T.fit(topFit(0));
   const top = M('top', topC);
   // 후드티는 밑단 시보리 앞에서 끝난다
-  T.piece(top, P, [hoodie ? (p) => Math.min(p[1] - hemY - 0.03 * ws, belowNeck(p, p)) : isTop, ...neckF, sleeveF], { hem: hoodie ? 0.006 * ws : 0.0032 * ws, hemIn: 0.018 * ws });
+  T.piece(top, P, [hoodie ? (p) => Math.min(p[1] - hemY - 0.03 * ws, belowNeck(p, p)) : isTop, ...neckF, sleeveF], { hem: hoodie ? 0.006 * ws : 0.0032 * ws, hemIn: (d.neckZ === undefined ? 0.018 : 0.008) * ws });
   covers.push({ fields: [isTop, ...neckF, o.top === 'tank' ? sleeveF : (p) => sleeveEnd - Math.abs(p[0])], margin: 0.02 * ws });
 
   const acc = o.accentColor;
@@ -961,6 +961,19 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
       const f = p[0] > 0 ? F.l : F.r;
       return ((p[0] - f.a[0]) * f.v[0] + (p[2] - f.a[2]) * f.v[2] - f.lo) / (f.hi - f.lo);
     };
+    /** 종아리 단면: 높이마다 [가운데 x, 가운데 z, 반지름] (종아리는 뼈보다 뒤로 볼록하다) */
+    const shaft = [1, -1].map((s) => Array.from({ length: 9 }, (_, i) => {
+      const y = lerp(ankle, knee, i / 8);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let k = 0; k < sh.pos.length; k += 3) {
+        const x = sh.pos[k] * s;
+        if (x <= 0 || x > ua || Math.abs(sh.pos[k + 1] - y) > 0.012 * ws) continue;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+        z0 = Math.min(z0, sh.pos[k + 2]); z1 = Math.max(z1, sh.pos[k + 2]);
+      }
+      const leg = sk.pos.leftLowerLeg;
+      return Number.isFinite(x0) ? [((x0 + x1) / 2) * s, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) / 2] : [leg[0] * s, leg[2], d.legR[2]];
+    }));
     const thick = (sneaker ? 0.0075 : boots ? 0.007 : 0.005) * ws;
     const low = 0.004 * ws;
     /** 앞코가 시작되는 자리 */
@@ -1022,11 +1035,12 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
         }
         if (boots && y > ankle * 1.05) {
           // 통: 종아리에서 넉넉하게
-          const n = p[0] > 0 ? 'left' : 'right';
-          const a = sk.pos[`${n}LowerLeg`], b = sk.pos[`${n}Foot`];
-          const t = clamp((a[1] - y) / (a[1] - b[1]), 0, 1);
-          const cx = lerp(a[0], b[0], t), c2 = lerp(a[2], b[2], t) - 0.004 * ws;
-          const need = lerp(d.legR[3] * 1.35, d.legR[2] * 1.08, smooth(ankle, ankle + (knee - ankle) * 0.6, y)) + extra * ws;
+          const S = shaft[p[0] > 0 ? 0 : 1];
+          const f = clamp((y - ankle) / (knee - ankle), 0, 1) * 8;
+          const i = Math.min(7, Math.floor(f));
+          const mid = (k: number) => lerp(S[i][k], S[i + 1][k], f - i);
+          const cx = mid(0), c2 = mid(1);
+          const need = lerp(S[0][2] * 1.3, Math.max(mid(2), S[4][2] * 0.9) + 0.007 * ws, smooth(ankle, ankle + (knee - ankle) * 0.6, y)) + extra * ws;
           const r = Math.hypot(p[0] - cx, p[2] - c2) || 1e-4;
           const k = lerp(1, Math.max(1, need / r), smooth(ankle * 1.05, ankle * 1.5, y));
           return [cx + (p[0] - cx) * k, y, c2 + (p[2] - c2) * k];
