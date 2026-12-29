@@ -9,7 +9,7 @@ import { AB_FILE, AB_TERMS, AB_URL } from './avatar/animebody/use';
 import { TAPES, type TapeName } from './avatar/animebody/solve';
 import { importBodyFile, openSavedBody, removeBodyFile } from './bodyfile';
 import { writeVrm } from './avatar/vrm-writer';
-import { Preview, type Framing, type Pose } from './preview';
+import { ACTIONS, Preview, type ActionName, type Framing, type Pose } from './preview';
 import { customExtras, importPart, removePart } from './custom';
 import { CHAR_EXT, makeCharFile, readCharFile } from './charfile';
 import { BODY_SCULPT, FACE_SCULPT, sv, type SculptDef, type SculptGroup } from './avatar/sculpt';
@@ -283,6 +283,7 @@ function buildLayout(app: HTMLElement): void {
     b.type = 'button';
     b.addEventListener('click', () => {
       preview.pose = p;
+      preview.stopAct();
       poseSel.querySelectorAll('.ws-seg__b').forEach((x) => x.classList.toggle('is-on', x === b));
     });
     poseSel.append(b);
@@ -290,7 +291,30 @@ function buildLayout(app: HTMLElement): void {
   left.append(frameSel);
   tools.append(left, right);
   const bottomTools = el('div', 'ws-tools ws-tools--bottom');
-  bottomTools.append(poseSel);
+  const actSel = el('div', 'ws-seg ws-acts');
+  actSel.hidden = true;
+  for (const [name, label] of Object.entries(ACTIONS) as [ActionName, string][]) {
+    const b = el('button', 'ws-seg__b', label);
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      setFraming('full');
+      preview.act(name).catch((e) => {
+        console.warn(e);
+        toast('동작을 불러오지 못했어요. 인터넷 연결을 보고 다시 눌러 주세요.');
+      });
+    });
+    actSel.append(b);
+  }
+  const actBtn = el('button', 'ws-seg__b', '동작');
+  actBtn.type = 'button';
+  actBtn.setAttribute('aria-expanded', 'false');
+  actBtn.addEventListener('click', () => {
+    actSel.hidden = !actSel.hidden;
+    actBtn.setAttribute('aria-expanded', String(!actSel.hidden));
+    actBtn.classList.toggle('is-open', !actSel.hidden);
+  });
+  poseSel.append(actBtn);
+  bottomTools.append(actSel, poseSel);
   view.append(tools, bottomTools);
 
   tabsEl = el('div', 'ws-tabs');

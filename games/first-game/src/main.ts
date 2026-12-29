@@ -13,6 +13,7 @@ import {
   loadMotionLibrary,
   pickFile,
   retargetMotions,
+  withEverydayMoves,
   RIGIFY_DEF_MAP,
   setupGamePage,
   showStartError,
@@ -55,7 +56,7 @@ async function main(): Promise<void> {
   loading.set(0.95, '동작 맞추는 중…');
 
   const player = new Player(scene, world);
-  const equip = (ch: Character, lib: MotionLibrary) => player.setCharacter(ch, retargetMotions(lib, ch, LOCOMOTION_MOTIONS));
+  const equip = (ch: Character, lib: MotionLibrary) => player.setCharacter(ch, withEverydayMoves(ch, retargetMotions(lib, ch, LOCOMOTION_MOTIONS)));
   equip(character, motions);
 
   const raycaster = new THREE.Raycaster();

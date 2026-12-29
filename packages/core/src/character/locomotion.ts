@@ -65,6 +65,8 @@ export class LocomotionAnimator {
   private airLoopTime = 0;
   private jumpT = 0;
   private landT = 0;
+  private extra: { action: THREE.AnimationAction; clip: THREE.AnimationClip; loop: boolean; t: number; ending: boolean } | null = null;
+  private extraWeight = 0;
   private readonly timing: LocomotionTiming;
   private readonly footPhase: Record<'walk' | 'run' | 'sprint', number>;
 
@@ -114,7 +116,51 @@ export class LocomotionAnimator {
     this.jumpT = this.timing.jumpStartFrom;
   }
 
+  /** 인사, 휘두르기 같은 따로 넣은 동작을 튼다. loop가 아니면 끝난 뒤 원래 동작으로 부드럽게 돌아간다. */
+  play(clip: THREE.AnimationClip, loop = false): void {
+    this.dropExtra();
+    const action = this.mixer.clipAction(clip);
+    action.timeScale = 0;
+    action.play();
+    this.extra = { action, clip, loop, t: 0, ending: false };
+    this.extraWeight = 0;
+  }
+
+  /** play()로 튼 동작을 부드럽게 멈춘다. */
+  stop(): void {
+    if (this.extra) this.extra.ending = true;
+  }
+
+  /** 따로 넣은 동작이 나오는 중인지 */
+  get playing(): boolean {
+    return !!this.extra && !this.extra.ending;
+  }
+
+  private dropExtra(): void {
+    if (!this.extra) return;
+    this.extra.action.stop();
+    this.mixer.uncacheClip(this.extra.clip);
+    this.extra = null;
+    this.extraWeight = 0;
+  }
+
+  private updateExtra(dt: number): void {
+    const x = this.extra;
+    if (!x) return;
+    x.t += dt;
+    if (x.loop) x.t %= x.clip.duration;
+    else if (x.t >= x.clip.duration - 0.12) x.ending = true;
+    this.extraWeight = damp(this.extraWeight, x.ending ? 0 : 1, 11, dt);
+    if (x.ending && this.extraWeight < 0.01) {
+      this.dropExtra();
+      return;
+    }
+    x.action.setEffectiveWeight(this.extraWeight);
+    x.action.time = Math.min(x.t, x.clip.duration - 1e-4);
+  }
+
   update(dt: number, input: LocomotionInput): void {
+    this.updateExtra(dt);
     // --- 상태 바꾸기 ---
     switch (this.mode) {
       case 'ground':
@@ -205,7 +251,7 @@ export class LocomotionAnimator {
   private set(k: keyof LocomotionClips, weight: number, time: number): void {
     const a = this.actions.get(k);
     if (!a) return;
-    a.setEffectiveWeight(weight);
+    a.setEffectiveWeight(weight * (1 - this.extraWeight));
     a.time = time;
   }
 }

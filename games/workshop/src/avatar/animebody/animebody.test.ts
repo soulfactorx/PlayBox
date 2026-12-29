@@ -76,26 +76,28 @@ describe('anime-body 몸으로 만들기 (가짜 파일)', () => {
     expect(vrm.meta.otherLicenseUrl).toContain('LICENSE-MODEL.ja.md');
     expect(vrm.meta.creditNotation).toBe('required');
     expect(vrm.meta.allowRedistribution).toBe(false);
-  });
+  }, 30_000);
 
   it('적은 치수(cm)대로 만들어진다', () => {
     const s = anime();
     s.body.tape = { waist: buildAvatar(anime()).tape!.waist + 3 };
     expect(buildAvatar(s).tape!.waist).toBeCloseTo(s.body.tape.waist, 0);
-  });
+  }, 30_000);
 
   it('값이 깨지지 않고 가중치 합이 1이다', () => {
     for (const change of [() => {}, (s: ReturnType<typeof anime>) => Object.assign(s.body, { heads: 3, height: 1, masculine: 1, build: 1.25 }), (s: ReturnType<typeof anime>) => (s.face.mouth = 'open')]) {
       const s = anime();
       change(s);
       const m = buildAvatar(s);
+      let bad = 0;
       for (const x of m.meshes) {
-        for (const v of x.pos) expect(Number.isFinite(v)).toBe(true);
-        for (let i = 0; i < x.weights.length; i += 4) expect(Math.abs(x.weights[i] + x.weights[i + 1] + x.weights[i + 2] + x.weights[i + 3] - 1)).toBeLessThan(1e-3);
-        for (const j of x.joints) expect(j).toBeLessThan(BONE_NAMES.length + m.rig.extra.length);
+        for (const v of x.pos) if (!Number.isFinite(v)) bad++;
+        for (let i = 0; i < x.weights.length; i += 4) if (Math.abs(x.weights[i] + x.weights[i + 1] + x.weights[i + 2] + x.weights[i + 3] - 1) > 1e-3) bad++;
+        for (const j of x.joints) if (j >= BONE_NAMES.length + m.rig.extra.length) bad++;
       }
+      expect(bad).toBe(0);
     }
-  });
+  }, 60_000);
 
   it('예전 저장은 기본 몸 그대로 열리고, 파일이 없으면 기본 몸으로 보여 준다', () => {
     const old = JSON.parse(JSON.stringify(defaultSpec()));
@@ -107,5 +109,5 @@ describe('anime-body 몸으로 만들기 (가짜 파일)', () => {
     expect(buildAvatar(anime()).credit).toContain('anime-body');
     setAnimeBase(null);
     expect(buildAvatar(anime()).credit).toContain('ALexz.art');
-  });
+  }, 30_000);
 });

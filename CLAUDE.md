@@ -13,6 +13,7 @@ PlayBox는 한 사람의 개인 게임 스튜디오다. 주인은 게임 개발 
   - `character/retarget.ts`: 다른 뼈대의 동작을 VRM 정규화 뼈대용으로 다시 찍는다. 원본은 바인드 자세가 T자이고 +Z를 봐야 한다. 클립 `userData.retarget`에 원래 이동 속도와 발 박자를 재어 둔다.
   - `character/motion-library.ts`: 동작 모음 .glb 불러오기, 이름으로 골라 캐릭터용으로 바꾸기.
   - `character/locomotion.ts` (`LocomotionAnimator`): 속도에 맞춘 서기·걷기·뛰기·전력질주 섞기(발 박자 맞춤), 점프→공중→착지. `vrm.update(dt)`까지 대신 부른다.
+  - `character/keyed-motion.ts` (순수 계산): 키 포즈 동작(`MoveClip`)을 캐릭터 비율에 맞춰 푼다. 발 고정(`pins`), 발이 지나는 길(`paths`), 두 뼈 IK. neko-animator(MIT)에서 옮김. `everyday-moves.ts`: 우리가 키로 적은 서기·가벼운 달리기·빠른 달리기. `keyed-clip.ts`: three 클립으로 바꾸기(`moveClip`), 게임 동작 묶음 손보기(`withEverydayMoves`: 다리 모은 서기, 공방 치마 캐릭터는 무릎 낮은 달리기). `LocomotionAnimator.play(clip)`로 인사 같은 동작을 얹는다.
   - `store.ts`: 폰 브라우저 저장소(IndexedDB) `storeGet/storeSet/storeDel`. 같은 사이트의 게임·도구가 같이 쓴다. `loadSharedHero()`는 공방이 "게임에서 쓰기"로 넘긴 캐릭터(`hero-vrm`)를 꺼낸다 (웹에서만, APK는 저장소가 따로).
   - `physics.ts`: 원(캐릭터) 대 돌아간 상자 밀어내기, 발밑 높이(지형+상자 윗면). `toon.ts`: 배경용 툰 재질. `ui.ts`: 불러오기 막대, 토스트, 파일 고르기.
 - `tools/pose-snapshot/`: `npm run snapshot`. GPU 없이 캐릭터에 동작을 입혀 앞·옆 모습을 `shots/poses.png`로 그린다. 동작을 바꾸거나 새 캐릭터를 넣으면 이 그림을 보고 확인한다.
@@ -26,7 +27,7 @@ PlayBox는 한 사람의 개인 게임 스튜디오다. 주인은 게임 개발 
   - APK를 만들지 않는다 (Capacitor 웹뷰는 파일 내려받기가 안 됨). 사이트 첫 화면에 "열기" 버튼으로 뜬다.
 - `games/<게임-id>/`: 게임 하나. Vite + TypeScript + Three.js. `android/`는 Capacitor 안드로이드 프로젝트.
 - `templates/game/`: 새 게임 틀. `npm run new-game -- <id> "<제목>"` 이 이걸 복사해 이름을 채운다.
-- `scripts/`: `new-game.mjs`(새 게임), `build-site.mjs`(Pages용 사이트 빌드), `pack-motions.mjs`(동작 모음에서 필요한 동작만 골라 작은 .glb로).
+- `scripts/`: `new-game.mjs`(새 게임), `build-site.mjs`(Pages용 사이트 빌드), `pack-neko-moves.mjs`(neko-animator 닌자 동작 → `neko-moves.json`), `pack-motions.mjs`(동작 모음에서 필요한 동작만 골라 작은 .glb로).
 - `studio.json`: 스튜디오 이름, GitHub 주인/저장소, 앱 ID 앞부분.
 - `tools/android/playbox-public.keystore`: APK 공개 서명 열쇠 (비밀번호 `playbox`). 모든 게임이 같이 쓴다.
 - `docs/`: 회고(`retro.md`), 플레이 테스트 양식(`playtest.md`).

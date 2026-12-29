@@ -15,4 +15,7 @@ export * from './character/load-character';
 export * from './character/motion-library';
 export * from './character/locomotion';
 export * from './character/blink';
+export { bakeMove, type MoveClip, type MoveFile } from './character/keyed-motion';
+export * from './character/everyday-moves';
+export * from './character/keyed-clip';
 export * from './store';

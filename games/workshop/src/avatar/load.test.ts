@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { loadCharacter } from '@playbox/core';
+import { loadCharacter, motionInfo, moveClip, wearsSkirt, withEverydayMoves, type MoveFile } from '@playbox/core';
 import { getBase, parseBase, setAnimeBase, setBase } from './base';
 import { convertAnimeBody } from './animebody/convert';
 import { fakeFile, fakePicture } from './animebody/fake-file';
@@ -31,6 +31,30 @@ it('게임에서 읽힌다: 뼈, 표정, 흔들리는 뼈, 그림이 다 있다'
   });
   expect(maps).toBeGreaterThanOrEqual(3);
 }, 30_000);
+
+it('새 동작이 붙는다: 다리 모은 서기, 치마용 달리기, 인사 같은 동작', async () => {
+  const s = defaultSpec();
+  const ch = await loadCharacter(writeVrm(buildAvatar(s)));
+  expect(wearsSkirt(ch)).toBe(true);
+  const none = moveClip(ch, { name: '빈 동작', fps: 30, length: 30, loop: true, hips: [], turns: {}, pins: [] });
+  const c = withEverydayMoves(ch, { idle: none, walk: none, run: none, sprint: none });
+  expect(c.idle).not.toBe(none);
+  expect(c.walk).toBe(none);
+  const slow = motionInfo(c.run).groundSpeed, fast = motionInfo(c.sprint).groundSpeed;
+  console.log('달리기 속도', slow.toFixed(2), fast.toFixed(2));
+  expect(slow).toBeGreaterThan(2.4);
+  expect(fast).toBeGreaterThan(slow * 1.15);
+  const moves = JSON.parse(readFileSync(fileURLToPath(new URL('../../public/assets/motions/neko-moves.json', import.meta.url)), 'utf8')) as MoveFile;
+  expect(moves.credit).toContain('neko-animator');
+  for (const m of moves.clips) {
+    const clip = moveClip(ch, m, { inPlace: true });
+    expect(clip.tracks.length, m.name).toBeGreaterThan(20);
+    expect(clip.tracks.every((t) => t.values.every((v) => Number.isFinite(v))), m.name).toBe(true);
+  }
+  s.outfit.bottom = 'pants';
+  s.outfit.top = 'hoodie';
+  expect(wearsSkirt(await loadCharacter(writeVrm(buildAvatar(s))))).toBe(false);
+}, 60_000);
 
 it('anime-body 몸으로 만든 것도 읽힌다: 말하는 입 모양과 손가락까지', async () => {
   setAnimeBase(animeBase(await convertAnimeBody(fakeFile(getBase()!), fakePicture)));

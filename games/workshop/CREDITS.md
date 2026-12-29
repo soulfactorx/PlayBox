@@ -6,6 +6,8 @@
 | "치수로 만드는 몸"의 계산 코드 (격자로 몸 움직이기, 줄자로 치수 맞추기, 눈꺼풀 깊이, 눈동자 색 바꾸기) | `src/avatar/animebody/*` | [anime-body](https://github.com/aigamedev916/anime-body) v0.2.0의 Rust 코드를 TypeScript로 옮기고 고침, Copyright 2026 The anime-body authors | [Apache License 2.0](src/avatar/animebody/LICENSE), [NOTICE](src/avatar/animebody/NOTICE) |
 | 눈·눈썹·입·피부·머릿결 그림(질감), 머리카락, 옷 모양 | `src/avatar/*` (코드로 만듦) | PlayBox (이 저장소) | 저장소 주인 것 |
 | 미리보기 동작 (서기·걷기·뛰기) | `public/assets/motions/locomotion.glb` | Quaternius, Universal Animation Library 무료판 (first-game과 같은 파일) | CC0 1.0 |
+| 동작 (합장 인사·다섯 세기·휘두르기·뒤로 돌기) | `public/assets/motions/neko-moves.json` | neko-animator의 닌자 동작 (https://github.com/neko-legends/neko-animator)을 VRM 뼈대로 바꿈 | MIT, Copyright (c) 2026 Neko Legends |
+| 키 포즈 계산(곡선, 두 뼈 IK, 발 고정) | `packages/core/src/character/keyed-motion.ts` | neko-animator (https://github.com/neko-legends/neko-animator) | MIT, Copyright (c) 2026 Neko Legends. 전문은 `public/licenses/neko-animator.txt` |
 
 VRoid의 기본 모델이나 프리셋 부품은 쓰지 않는다 (VRoid 가이드라인상 그 부품으로 캐릭터를 만들어 주는 앱은 따로 허락이 필요).
 사용자가 공방에서 직접 넣는 소품(.glb)은 폰 안에만 저장되고 이 저장소에는 올라가지 않는다. 그 라이선스는 넣는 사람이 확인한다.

@@ -858,12 +858,14 @@ function buildCore(sh: Shaped, spec: AvatarSpec, rig: Rig | null, replay?: Float
       }
     }
     // 그 자리 바로 안쪽 몸이 다리를 얼마나 따라가는지 (치마가 허벅지와 같이 움직이게)
+    const SPLIT = 0.5;
     const LEG = new Set([bi('leftUpperLeg'), bi('rightUpperLeg'), bi('leftLowerLeg'), bi('rightLowerLeg')]);
     const legs = new Share(sh, y1, waist, cz, LEG, (x) => Math.abs(x) < ua * 1.6);
     const weightAt = (a: number, x: number, t: number): Weights => {
       const y = lerp(y0, y1, t);
       const deep = Math.max(legs.at(a, y), smooth(hipJ + 0.02 * ws, hipJ - 0.12 * ws, y));
-      const l = smooth(-0.16, 0.16, x / (d.hipHalf + 1e-3));
+      // 앞뒤 한가운데는 두 다리의 중간을 따라가야 달릴 때 두 다리 사이에서 천이 한 줄로 꺾이지 않고 펼쳐진다
+      const l = smooth(-SPLIT, SPLIT, x / (d.hipHalf + 1e-3));
       const k = Math.min(1, 1.05 * deep);
       const lw: Weights = [[bi('hips'), 1 - k], [bi('leftUpperLeg'), k * l], [bi('rightUpperLeg'), k * (1 - l)]];
       if (!chainW) return lw;

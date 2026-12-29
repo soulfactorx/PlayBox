@@ -7,46 +7,27 @@ import {
   LocomotionAnimator,
   loadCharacter,
   loadMotionLibrary,
+  loadMoves,
+  moveClip,
   retargetMotions,
   RIGIFY_DEF_MAP,
+  withEverydayMoves,
   type Character,
   type GameRenderer,
   type MotionLibrary,
+  type MoveClip,
 } from '@playbox/core';
 
 const MOTIONS = 'assets/motions/locomotion.glb';
+const MOVES = 'assets/motions/neko-moves.json';
 const CLIPS = { idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop' } as const;
 
 export type Pose = 'idle' | 'walk' | 'run' | 'tpose';
 export type Framing = 'full' | 'upper' | 'face';
 
-/**
- * 서 있는 동작이 게임용이라 다리를 넓게 벌리고 있다. 옷과 몸매를 보기 좋게,
- * 다리와 골반만 곧게 선 자세 쪽으로 당긴다 (숨 쉬는 움직임은 조금 남는다).
- */
-function relaxStance(clip: THREE.AnimationClip, ch: Character): void {
-  const h = ch.vrm.humanoid;
-  const rest = new THREE.Quaternion();
-  const q = new THREE.Quaternion();
-  const pull = (name: string, k: number) => {
-    const t = clip.tracks.find((x) => x.name === `${name}.quaternion`);
-    if (!t) return;
-    for (let i = 0; i < t.values.length; i += 4) q.fromArray(t.values, i).slerp(rest, k).toArray(t.values, i);
-  };
-  for (const side of ['left', 'right'] as const) for (const part of ['UpperLeg', 'LowerLeg', 'Foot'] as const) {
-    const b = h.getNormalizedBoneNode(`${side}${part}`);
-    if (b) pull(b.uuid, 0.82);
-  }
-  // 골반이 비스듬히 돌아가 있던 만큼 윗몸도 같이 풀어 준다
-  for (const part of ['hips', 'spine', 'chest', 'upperChest'] as const) {
-    const b = h.getNormalizedBoneNode(part);
-    if (b) pull(b.uuid, 0.7);
-  }
-  const hips = h.getNormalizedBoneNode('hips');
-  const y = h.normalizedRestPose.hips?.position;
-  const p = hips && clip.tracks.find((x) => x.name === `${hips.uuid}.position`);
-  if (p && y) for (let i = 0; i < p.values.length; i++) p.values[i] += (y[i % 3] - p.values[i]) * 0.82;
-}
+/** 캐릭터에게 시켜 보는 동작: neko-animator의 닌자 동작 (scripts/pack-neko-moves.mjs로 옮긴 것) */
+export const ACTIONS = { Greeting: '합장 인사', 'Count to five': '다섯 세기', Slash: '휘두르기', Backflip: '뒤로 돌기' } as const;
+export type ActionName = keyof typeof ACTIONS;
 
 export class Preview {
   gr!: GameRenderer;
@@ -56,6 +37,7 @@ export class Preview {
   private ch: Character | null = null;
   private anim: LocomotionAnimator | null = null;
   private blink: AutoBlink | null = null;
+  private moves: MoveClip[] | null = null;
   private token = 0;
   private yaw = 0.35;
   private yawTarget = 0.35;
@@ -146,12 +128,23 @@ export class Preview {
     this.blink = new AutoBlink(ch.vrm);
     if (!this.lib) return;
     try {
-      const clips = retargetMotions(this.lib, ch, CLIPS);
-      relaxStance(clips.idle, ch);
-      this.anim = new LocomotionAnimator(ch, clips);
+      this.anim = new LocomotionAnimator(ch, withEverydayMoves(ch, retargetMotions(this.lib, ch, CLIPS)));
     } catch (e) {
       console.warn(e);
     }
+  }
+
+  /** 동작 하나를 한 번 보여 준다. 끝나면 고른 자세로 돌아간다. */
+  async act(name: ActionName): Promise<void> {
+    if (!this.moves) this.moves = await loadMoves(MOVES);
+    const move = this.moves.find((m) => m.name === name);
+    if (!move || !this.ch || !this.anim) return;
+    this.anim.play(moveClip(this.ch, move, { inPlace: true }));
+  }
+
+  /** 하던 동작을 멈추고 고른 자세로 돌아간다. */
+  stopAct(): void {
+    this.anim?.stop();
   }
 
   setExpression(e: string): void {
@@ -169,16 +162,16 @@ export class Preview {
     if (ch) {
       this.yaw += (this.yawTarget - this.yaw) * Math.min(1, dt * 10);
       ch.root.rotation.y = this.yaw;
-      if (this.anim && this.pose !== 'tpose') {
-        const speed = this.pose === 'walk' ? 1.3 : this.pose === 'run' ? 4.8 : 0;
+      if (this.anim && (this.pose !== 'tpose' || this.anim.playing)) {
+        const speed = this.pose === 'walk' ? 1.3 : this.pose === 'run' ? this.anim.gait.run * 1.1 : 0;
         this.anim.update(dt, { speed, grounded: true, airTime: 0 });
       } else {
         ch.vrm.humanoid.resetNormalizedPose();
         ch.vrm.update(dt);
       }
       const em = ch.vrm.expressionManager;
-      if (em) for (const e of ['happy', 'angry', 'sad', 'surprised']) if (em.getExpression(e)) em.setValue(e, this.expression === e ? 1 : 0);
-      if (this.expression === 'none' || this.expression === 'surprised') this.blink?.update(dt);
+      if (em && !this.anim?.playing) for (const e of ['happy', 'angry', 'sad', 'surprised']) if (em.getExpression(e)) em.setValue(e, this.expression === e ? 1 : 0);
+      if (!this.anim?.playing && (this.expression === 'none' || this.expression === 'surprised')) this.blink?.update(dt);
       this.walkPhase += dt;
     }
     // 카메라
